@@ -50,6 +50,7 @@ var _joy_touch := -1
 var _look_touch := -1
 var _button_touches: Dictionary = {}  # touch index -> button id
 var _knob := Vector2.ZERO
+var _touch_count := 0
 
 
 func _ready() -> void:
@@ -83,8 +84,10 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
 		if t.pressed:
+			_touch_count += 1
 			_on_press(t.index, t.position)
 		else:
+			_touch_count = maxi(_touch_count - 1, 0)
 			_on_release(t.index)
 	elif event is InputEventScreenDrag:
 		var d := event as InputEventScreenDrag
@@ -137,6 +140,9 @@ func _on_release(index: int) -> void:
 func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	var s := size
+	draw_string(font, Vector2(16, 28),
+			"Мобильное управление · касаний: %d" % _touch_count,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 1, 0.7))
 	# Joystick base and knob.
 	var jc := _joy_center()
 	draw_circle(jc, JOY_RADIUS, Color(1, 1, 1, 0.12))

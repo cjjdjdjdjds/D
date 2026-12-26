@@ -36,8 +36,12 @@ func _ready() -> void:
 
 
 func _setup_touch_controls() -> void:
+	# A Control must sit under a CanvasLayer (not a 3D node) to get the screen size.
+	var layer := CanvasLayer.new()
+	layer.layer = 10
+	add_child(layer)
 	_touch = MobileControls.new()
-	add_child(_touch)
+	layer.add_child(_touch)
 	_touch.attack_pressed.connect(func() -> void: _weapon().play_attack())
 	_touch.reload_pressed.connect(func() -> void: _weapon().play_reload())
 	_touch.inspect_pressed.connect(func() -> void: _weapon().play_inspect())
