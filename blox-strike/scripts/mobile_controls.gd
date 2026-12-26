@@ -74,8 +74,12 @@ func consume_look_delta() -> Vector2:
 	return d
 
 
+func _view() -> Vector2:
+	return get_viewport_rect().size
+
+
 func _ui_scale() -> float:
-	return clampf(size.y / REF_HEIGHT, UI_SCALE_MIN, UI_SCALE_MAX)
+	return clampf(_view().y / REF_HEIGHT, UI_SCALE_MIN, UI_SCALE_MAX)
 
 
 func _joy_radius() -> float:
@@ -83,22 +87,19 @@ func _joy_radius() -> float:
 
 
 func _is_portrait() -> bool:
-	return size.y > size.x
+	return _view().y > _view().x
 
 
 func _button_at(p: Vector2) -> String:
 	var k := _ui_scale()
 	for b in BUTTONS:
-		var c: Vector2 = size + (b["pos"] as Vector2) * k
+		var c: Vector2 = _view() + (b["pos"] as Vector2) * k
 		if p.distance_to(c) <= (b["r"] as float) * k:
 			return b["id"] as String
 	return ""
 
 
 func _input(event: InputEvent) -> void:
-	if _is_portrait():
-		queue_redraw()
-		return
 	if event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
 		if t.pressed and not t.canceled:
@@ -140,7 +141,7 @@ func _on_press(index: int, pos: Vector2) -> void:
 				jump_held = true
 		return
 	# Floating stick: it appears under the finger, anywhere in the lower-left zone.
-	if _joy_touch == -1 and pos.x < size.x * JOY_ZONE_MAX_X and pos.y > size.y * JOY_ZONE_MIN_Y:
+	if _joy_touch == -1 and pos.x < _view().x * JOY_ZONE_MAX_X and pos.y > _view().y * JOY_ZONE_MIN_Y:
 		_joy_touch = index
 		_joy_origin = pos
 		_knob = Vector2.ZERO
@@ -182,20 +183,17 @@ func _notification(what: int) -> void:
 
 func _draw() -> void:
 	var font := ThemeDB.fallback_font
-	var s := size
-	if _is_portrait():
-		draw_rect(Rect2(Vector2.ZERO, s), Color(0.03, 0.04, 0.05, 0.92))
-		draw_string(font, Vector2(0, s.y * 0.5 - 10), "Поверните телефон горизонтально",
-				HORIZONTAL_ALIGNMENT_CENTER, s.x, 24, Color(1, 1, 1, 0.95))
-		draw_string(font, Vector2(0, s.y * 0.5 + 24), "Управление рассчитано на альбомный режим",
-				HORIZONTAL_ALIGNMENT_CENTER, s.x, 15, Color(1, 1, 1, 0.6))
-		return
-
+	var s := _view()
 	var k := _ui_scale()
 	var r_joy := _joy_radius()
+	# Diagnostics line: shows the live screen size and active touches.
 	draw_string(font, Vector2(16, 26),
-			"Мобильное управление · касаний: %d" % _touch_count,
+			"Мобильное управление · %dx%d · касаний: %d · джойстик: %s" % [
+				int(s.x), int(s.y), _touch_count, "да" if _joy_touch != -1 else "нет"],
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.7))
+	if _is_portrait():
+		draw_string(font, Vector2(0, 52), "Поверните телефон горизонтально",
+				HORIZONTAL_ALIGNMENT_CENTER, s.x, 16, Color(1, 0.85, 0.4, 0.95))
 
 	# Joystick: a faint hint ring where to touch, and the live stick while held.
 	if _joy_touch == -1:

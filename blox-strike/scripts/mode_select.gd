@@ -23,8 +23,12 @@ func setup(recommend_mobile: bool) -> void:
 	queue_redraw()
 
 
+func _view() -> Vector2:
+	return get_viewport_rect().size
+
+
 func _button_rects() -> Dictionary:
-	var s := size
+	var s := _view()
 	if s.x >= s.y:
 		# Landscape: two buttons side by side.
 		var w := minf(BTN_MAX_WIDTH, (s.x - GAP * 3.0) * 0.5)
@@ -72,7 +76,7 @@ func _choose(mobile: bool) -> void:
 
 func _draw() -> void:
 	var font := ThemeDB.fallback_font
-	var s := size
+	var s := _view()
 	var rects := _button_rects()
 	var top: float = (rects["pc"] as Rect2).position.y
 	draw_rect(Rect2(Vector2.ZERO, s), Color(0.05, 0.06, 0.08, 0.9))
