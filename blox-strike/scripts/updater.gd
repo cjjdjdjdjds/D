@@ -126,7 +126,9 @@ func _on_download_completed(result: int, code: int, _headers: PackedStringArray,
 
 func _install() -> void:
 	var path := ProjectSettings.globalize_path(APK_PATH)
-	var installer: Object = Engine.get_singleton("ApkInstaller") if Engine.has_singleton("ApkInstaller") else null
+	var installer: Object = null
+	if Engine.has_singleton("ApkInstaller"):
+		installer = Engine.get_singleton("ApkInstaller")
 	if installer == null:
 		# Never fall back to the browser: that only drops the APK into Downloads.
 		print("[updater] ApkInstaller plugin missing. Singletons: ", Engine.get_singleton_list())
