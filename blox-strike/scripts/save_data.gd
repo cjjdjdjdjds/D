@@ -1,13 +1,15 @@
 class_name SaveData
 extends RefCounted
 ## Local profile: gold, owned items, equipped loadout, settings, stats.
-## Stored in user://save.json. Server sync comes with the backend step.
+## Stored in user://save.json. When signed in, the server holds the same profile (see ServerClient).
 
 const PATH := "user://save.json"
 const START_GOLD := 1000
 
 static var _data: Dictionary = {}
 static var _loaded := false
+## Called after each local change; the server client uses it to upload the profile.
+static var on_change := Callable()
 
 
 static func _ensure() -> void:
@@ -68,9 +70,31 @@ static func set_value(key: String, value: Variant) -> void:
 
 
 static func save() -> void:
+	_write()
+	if on_change.is_valid():
+		on_change.call()
+
+
+static func _write() -> void:
 	var f := FileAccess.open(PATH, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(_data, "\t"))
+
+
+## Full profile copy for upload to the server.
+static func export_profile() -> Dictionary:
+	_ensure()
+	return _data.duplicate(true)
+
+
+## Replaces the local profile with the server's copy (no upload back).
+static func apply_remote(profile: Dictionary) -> void:
+	_ensure()
+	var merged := _defaults()
+	for key in profile:
+		merged[key] = profile[key]
+	_data = merged
+	_write()
 
 
 static func owns(id: String) -> bool:

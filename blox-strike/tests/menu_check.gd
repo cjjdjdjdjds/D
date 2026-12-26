@@ -38,7 +38,33 @@ func _process(_delta: float) -> bool:
 		_check(SaveData.set_nick("  Ivan  ") and SaveData.get_value("nick", "") == "Ivan",
 			"nick is saved and trimmed")
 		_check(not SaveData.set_nick("   "), "empty nick rejected")
+		_check_login()
 		print("MENUCHECK DONE fails=%d" % _fail)
 		quit(1 if _fail > 0 else 0)
 		return true
 	return false
+
+
+func _check_login() -> void:
+	var server := ServerClient.new()
+	root.add_child(server)
+	var login := LoginScreen.new()
+	login.setup(server)
+	root.add_child(login)
+	_check(login._buttons.size() == 3, "login screen has login / register / offline buttons")
+	login._login.text = "ab"
+	login._pass.text = "secret1"
+	login._on_login_pressed()
+	_check(login._status.text.contains("от 3"), "short login rejected on device")
+	login._login.text = "player_1"
+	login._pass.text = "123"
+	login._on_register_pressed()
+	_check(login._status.text.contains("от 6"), "short password rejected on device")
+	_check(server._queue.is_empty(), "invalid input sends nothing to the server")
+	# Server profile replaces the local one and is exported back for upload
+	SaveData.apply_remote({"nick": "Server", "gold": 4321, "owned": ["ak47"], "uid": "12345678"})
+	_check(int(SaveData.get_value("gold", 0)) == 4321, "server profile applied (gold)")
+	_check(SaveData.get_uid() == "12345678", "server uid applied")
+	_check(int(SaveData.export_profile().get("gold", 0)) == 4321, "profile exported for upload")
+	server.free()
+	login.free()

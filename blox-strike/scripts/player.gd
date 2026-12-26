@@ -42,13 +42,23 @@ func _ready() -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = 20
 	add_child(layer)
-	# Main menu first (Играть / Профиль / Инвентарь / Магазин / Настройки).
+	# Sign-in first, then the main menu (Играть / Профиль / Инвентарь / Магазин / Настройки).
 	_menu_layer = layer
-	var main_menu := MainMenu.new()
-	layer.add_child(main_menu)
-	main_menu.play_requested.connect(_on_play_requested.bind(main_menu))
+	var server := ServerClient.new()
+	add_child(server)
+	var login := LoginScreen.new()
+	login.setup(server)
+	layer.add_child(login)
+	login.finished.connect(_on_login_finished.bind(login))
 	_build_hud()
 	_select(0)
+
+
+func _on_login_finished(login: Control) -> void:
+	login.queue_free()
+	var main_menu := MainMenu.new()
+	_menu_layer.add_child(main_menu)
+	main_menu.play_requested.connect(_on_play_requested.bind(main_menu))
 
 
 func _build_hud() -> void:
