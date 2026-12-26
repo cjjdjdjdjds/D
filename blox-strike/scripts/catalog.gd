@@ -1,24 +1,86 @@
 class_name Catalog
 extends RefCounted
-## Shop and inventory items. "model" is empty until the model file exists;
-## the menu still lists the item, it just cannot be used in a match yet.
+## Shop and inventory items. "scene" is the weapon scene used in a match. Firearms have
+## "auto" (hold to fire), "interval" (seconds between shots), "mag" and "reload" (seconds).
 ## price -1 means the item is sold only by players on the market.
 
 const ITEMS := [
-	{"id": "ak47", "name": "AK-47", "slot": "primary", "price": 2700,
-		"model": "res://models/ak47.glb"},
-	{"id": "m4", "name": "M4A1", "slot": "primary", "price": 3100,
-		"model": "res://models/m4.glb"},
-	{"id": "awp", "name": "AWP", "slot": "primary", "price": 4750,
-		"model": "res://models/awp.glb"},
-	{"id": "usp", "name": "USP-S", "slot": "secondary", "price": 200,
-		"model": "res://models/usp.glb"},
-	{"id": "deagle", "name": "Desert Eagle", "slot": "secondary", "price": 700,
-		"model": "res://models/deagle.glb"},
-	{"id": "knife", "name": "Нож", "slot": "melee", "price": 0,
-		"model": "res://models/knife.glb"},
-	{"id": "m9", "name": "M9 Bayonet", "slot": "melee", "price": -1,
-		"model": "res://models/m9.glb"},
+	{
+		"id": "ak47",
+		"name": "AK-47",
+		"slot": "primary",
+		"price": 2700,
+		"model": "res://models/ak47.glb",
+		"scene": "res://scenes/weapons/ak47.tscn",
+		"auto": true,
+		"interval": 0.1,
+		"mag": 30,
+		"reload": 2.4,
+	},
+	{
+		"id": "m4",
+		"name": "M4A1",
+		"slot": "primary",
+		"price": 3100,
+		"model": "res://models/m4.glb",
+		"scene": "res://scenes/weapons/m4.tscn",
+		"auto": true,
+		"interval": 0.09,
+		"mag": 30,
+		"reload": 2.2,
+	},
+	{
+		"id": "awp",
+		"name": "AWP",
+		"slot": "primary",
+		"price": 4750,
+		"model": "res://models/awp.glb",
+		"scene": "res://scenes/weapons/awp.tscn",
+		"auto": false,
+		"interval": 1.2,
+		"mag": 10,
+		"reload": 3.4,
+	},
+	{
+		"id": "usp",
+		"name": "USP-S",
+		"slot": "secondary",
+		"price": 200,
+		"model": "res://models/usp.glb",
+		"scene": "res://scenes/weapons/usp.tscn",
+		"auto": false,
+		"interval": 0.18,
+		"mag": 12,
+		"reload": 2.0,
+	},
+	{
+		"id": "deagle",
+		"name": "Desert Eagle",
+		"slot": "secondary",
+		"price": 700,
+		"model": "res://models/deagle.glb",
+		"scene": "res://scenes/weapons/deagle.tscn",
+		"auto": false,
+		"interval": 0.3,
+		"mag": 7,
+		"reload": 2.2,
+	},
+	{
+		"id": "knife",
+		"name": "Нож",
+		"slot": "melee",
+		"price": 0,
+		"model": "res://models/knife.glb",
+		"scene": "res://scenes/weapons/knife.tscn",
+	},
+	{
+		"id": "m9",
+		"name": "M9 Bayonet",
+		"slot": "melee",
+		"price": -1,
+		"model": "res://models/m9.glb",
+		"scene": "res://scenes/weapons/m9.tscn",
+	},
 ]
 
 const SLOTS := {"primary": "Основное", "secondary": "Пистолет", "melee": "Нож"}

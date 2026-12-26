@@ -2,8 +2,8 @@ extends CharacterBody3D
 ## FPS controller for the test range.
 ##
 ## Desktop: WASD — move, mouse — look, Space — jump, Shift — sprint,
-##          LMB — fire (AK, hold for automatic) / slash (knife),
-##          Q — melee bash, R — reload, F — inspect, 1/2 — switch weapon,
+##          LMB — fire (automatic guns: hold; pistols and AWP: click) / slash (knife),
+##          Q — melee bash, R — reload, F — inspect, 1/2/3 — primary / secondary / knife,
 ##          Esc — release the mouse (click again to capture).
 ## Mobile:  joystick (move), drag on the right half (look), buttons for
 ##          fire (hold), melee, jump, reload, inspect and switch.
@@ -14,27 +14,25 @@ const JUMP_VELOCITY := 4.5
 const GRAVITY := 12.0
 const MOUSE_SENS := 0.0022
 const MAX_LOOK_PER_FRAME := 60.0
-const MAG_SIZE := 30
-const RELOAD_TIME := 2.4
-const FIRE_INTERVAL := 0.1
 const FIRE_RANGE := 120.0
 const MELEE_RANGE := 1.8
 
+var weapons: Array[WeaponAnimator] = []
 var _current: int = 0
 var _is_mobile := false
 var _started := false
 var _menu_layer: CanvasLayer
 var _touch: MobileControls
-var _ammo := MAG_SIZE
+## One entry per equipped weapon: {id, name, slot, melee, auto, interval, mag, reload, ammo}.
+var _slots: Array = []
+## slot name ("primary", "secondary", "melee") -> index in weapons / _slots
+var _slot_index: Dictionary = {}
 var _reload_left := 0.0
 var _fire_cooldown := 0.0
 var _hud_label: Label
 
 @onready var camera: Camera3D = $Camera3D
-@onready var weapons: Array[WeaponAnimator] = [
-	$Camera3D/Viewmodel/AK47 as WeaponAnimator,
-	$Camera3D/Viewmodel/Knife as WeaponAnimator,
-]
+@onready var _viewmodel: Node3D = $Camera3D/Viewmodel
 
 
 func _ready() -> void:
@@ -51,7 +49,38 @@ func _ready() -> void:
 	layer.add_child(login)
 	login.finished.connect(_on_login_finished.bind(login))
 	_build_hud()
-	_select(0)
+	_build_loadout()
+	_select_slot("primary")
+
+
+## Builds the weapons from the equipped loadout (only owned items with a scene).
+func _build_loadout() -> void:
+	for child in _viewmodel.get_children():
+		_viewmodel.remove_child(child)
+		child.queue_free()
+	var equipped: Dictionary = SaveData.get_value("equipped", {})
+	for slot in ["primary", "secondary", "melee"]:
+		var id := str(equipped.get(slot, ""))
+		var item := Catalog.get_item(id)
+		if item.is_empty() or item.get("scene", "") == "" or not SaveData.owns(id):
+			continue
+		var node := (load(item["scene"]) as PackedScene).instantiate() as WeaponAnimator
+		_viewmodel.add_child(node)
+		node.visible = false
+		_slot_index[slot] = weapons.size()
+		weapons.append(node)
+		_slots.append({
+			"id": id,
+			"name": item["name"],
+			"melee": slot == "melee",
+			"auto": bool(item.get("auto", false)),
+			"interval": float(item.get("interval", 0.1)),
+			"mag": int(item.get("mag", 30)),
+			"reload": float(item.get("reload", 2.4)),
+			"ammo": int(item.get("mag", 30)),
+		})
+	if weapons.is_empty():
+		push_warning("no weapons equipped")
 
 
 func _on_login_finished(login: Control) -> void:
@@ -126,8 +155,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
 			if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-			elif _current == 1:
-				_melee()  # knife: one slash per click; the AK fires while held
+			elif _is_melee():
+				_melee()  # knife: one slash per click
+			elif not _is_auto():
+				_fire()  # pistols and AWP: one shot per click; automatic guns fire while held
 	elif event is InputEventKey:
 		var k := event as InputEventKey
 		if k.pressed and not k.echo:
@@ -139,9 +170,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				KEY_Q:
 					_melee()
 				KEY_1:
-					_select(0)
+					_select_slot("primary")
 				KEY_2:
-					_select(1)
+					_select_slot("secondary")
+				KEY_3:
+					_select_slot("melee")
 				KEY_ESCAPE:
 					Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
@@ -153,7 +186,7 @@ func _physics_process(delta: float) -> void:
 	if _reload_left > 0.0:
 		_reload_left -= delta
 		if _reload_left <= 0.0:
-			_ammo = MAG_SIZE
+			_slots[_current]["ammo"] = _slots[_current]["mag"]
 			_update_hud()
 
 	var holding := false
@@ -165,8 +198,8 @@ func _physics_process(delta: float) -> void:
 	else:
 		var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 		holding = captured and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
-	if holding and _current == 0:
-		_fire_ak()
+	if holding and not _is_melee() and _is_auto():
+		_fire()
 
 	var jumping := Input.is_physical_key_pressed(KEY_SPACE) or (_touch != null and _touch.jump_held)
 	if not is_on_floor():
@@ -202,19 +235,23 @@ func _physics_process(delta: float) -> void:
 # --- combat -------------------------------------------------------------
 
 func _on_attack_tapped() -> void:
-	# A tap on the knife slashes; the AK fires from the held state in _physics_process.
-	if _current == 1:
+	# Touch: a tap slashes with the knife or fires a semi-automatic gun;
+	# automatic guns fire from the held state in _physics_process.
+	if _is_melee():
 		_melee()
+	elif not _is_auto():
+		_fire()
 
 
-func _fire_ak() -> void:
+func _fire() -> void:
+	var s: Dictionary = _slots[_current]
 	if _reload_left > 0.0 or _fire_cooldown > 0.0:
 		return
-	if _ammo <= 0:
+	if int(s["ammo"]) <= 0:
 		_start_reload()
 		return
-	_ammo -= 1
-	_fire_cooldown = FIRE_INTERVAL
+	s["ammo"] = int(s["ammo"]) - 1
+	_fire_cooldown = float(s["interval"])
 	_weapon().play_fire()
 	_shoot(FIRE_RANGE, true)
 	_update_hud()
@@ -226,12 +263,13 @@ func _melee() -> void:
 
 
 func _start_reload() -> void:
-	if _current != 0:
+	var s: Dictionary = _slots[_current]
+	if bool(s["melee"]):
 		_weapon().play_reload()  # knife: flip trick
 		return
-	if _reload_left > 0.0 or _ammo >= MAG_SIZE:
+	if _reload_left > 0.0 or int(s["ammo"]) >= int(s["mag"]):
 		return
-	_reload_left = RELOAD_TIME
+	_reload_left = float(s["reload"])
 	_weapon().play_reload()
 	_update_hud()
 
@@ -292,8 +330,24 @@ func _weapon() -> WeaponAnimator:
 	return weapons[_current]
 
 
+func _is_melee() -> bool:
+	return bool(_slots[_current]["melee"])
+
+
+func _is_auto() -> bool:
+	return bool(_slots[_current]["auto"])
+
+
+func _select_slot(slot: String) -> void:
+	if _slot_index.has(slot):
+		_select(int(_slot_index[slot]))
+
+
 func _select(i: int) -> void:
+	if weapons.is_empty():
+		return
 	_current = i
+	_reload_left = 0.0  # switching cancels a reload
 	for j in weapons.size():
 		weapons[j].visible = j == i
 	weapons[i].play_draw()
@@ -303,8 +357,11 @@ func _select(i: int) -> void:
 func _update_hud() -> void:
 	if _hud_label == null:
 		return
-	if _current == 0:
-		var status := "  перезарядка..." if _reload_left > 0.0 else ""
-		_hud_label.text = "AK-47   %d / %d%s" % [_ammo, MAG_SIZE, status]
+	if _slots.is_empty():
+		return
+	var s: Dictionary = _slots[_current]
+	if bool(s["melee"]):
+		_hud_label.text = str(s["name"])
 	else:
-		_hud_label.text = "Нож"
+		var status := "  перезарядка..." if _reload_left > 0.0 else ""
+		_hud_label.text = "%s   %d / %d%s" % [s["name"], int(s["ammo"]), int(s["mag"]), status]

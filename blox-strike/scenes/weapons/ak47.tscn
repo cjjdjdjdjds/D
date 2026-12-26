@@ -5,6 +5,7 @@
 
 [node name="AK47" type="Node3D"]
 script = ExtResource("2")
+kind = "rifle"
 
 [node name="Pivot" type="Node3D" parent="."]
 
