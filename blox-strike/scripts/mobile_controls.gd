@@ -1,10 +1,11 @@
 class_name MobileControls
 extends Control
-## On-screen touch controls for phones and tablets.
+## On-screen touch controls for phones and tablets. Designed for landscape.
 ##
-## Left side: virtual joystick (movement).
+## Left side: floating joystick (movement): touch the lower-left area and drag.
 ## Right side: drag anywhere that is not a button to look around.
 ## Bottom-right: buttons for attack, jump, reload, inspect and weapon switch.
+## Portrait: the game asks the player to rotate the phone and ignores touches.
 ## Multi-touch is tracked per finger, so you can move and look at the same time.
 
 signal attack_pressed
@@ -13,30 +14,35 @@ signal inspect_pressed
 signal switch_pressed
 
 const LOOK_SENS := 0.006
-const JOY_RADIUS := 95.0
-const JOY_CENTER_OFFSET := Vector2(150, 150)
-const JOY_ZONE_MAX_X := 0.45
+const REF_HEIGHT := 480.0
+const UI_SCALE_MIN := 0.8
+const UI_SCALE_MAX := 1.2
+const JOY_BASE_RADIUS := 80.0
+const JOY_ZONE_MAX_X := 0.5
+const JOY_ZONE_MIN_Y := 0.3
+## Joystick hint position: offset from the bottom-left corner (unscaled).
+const JOY_HINT_OFFSET := Vector2(130, 120)
 
-## name, offset from bottom-right corner, radius, colour
+## id, label, offset from bottom-right corner (unscaled), radius (unscaled), colour.
 const BUTTONS := [
 	{
-		"id": "attack", "label": "ОГОНЬ", "pos": Vector2(-110, -110), "r": 60.0,
+		"id": "attack", "label": "ОГОНЬ", "pos": Vector2(-100, -100), "r": 56.0,
 		"color": Color(0.85, 0.3, 0.25),
 	},
 	{
-		"id": "jump", "label": "ПРЫЖОК", "pos": Vector2(-110, -235), "r": 44.0,
+		"id": "jump", "label": "ПРЫЖОК", "pos": Vector2(-100, -205), "r": 40.0,
 		"color": Color(0.3, 0.6, 0.9),
 	},
 	{
-		"id": "reload", "label": "R", "pos": Vector2(-235, -110), "r": 44.0,
+		"id": "reload", "label": "R", "pos": Vector2(-215, -100), "r": 40.0,
 		"color": Color(0.9, 0.7, 0.2),
 	},
 	{
-		"id": "inspect", "label": "F", "pos": Vector2(-235, -235), "r": 44.0,
+		"id": "inspect", "label": "F", "pos": Vector2(-215, -205), "r": 40.0,
 		"color": Color(0.5, 0.8, 0.4),
 	},
 	{
-		"id": "switch", "label": "1/2", "pos": Vector2(-350, -110), "r": 36.0,
+		"id": "switch", "label": "1/2", "pos": Vector2(-320, -100), "r": 34.0,
 		"color": Color(0.6, 0.6, 0.65),
 	},
 ]
@@ -48,8 +54,9 @@ var jump_held := false
 var _look_delta := Vector2.ZERO
 var _joy_touch := -1
 var _look_touch := -1
-var _button_touches: Dictionary = {}  # touch index -> button id
+var _joy_origin := Vector2.ZERO
 var _knob := Vector2.ZERO
+var _button_touches: Dictionary = {}  # touch index -> button id
 var _touch_count := 0
 
 
@@ -57,6 +64,7 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_process_input(true)
+	get_viewport().size_changed.connect(_reset_touches)
 
 
 ## Returns the accumulated look drag since the last call (in pixels).
@@ -66,37 +74,53 @@ func consume_look_delta() -> Vector2:
 	return d
 
 
-func _joy_center() -> Vector2:
-	var s := size
-	return Vector2(JOY_CENTER_OFFSET.x, s.y - JOY_CENTER_OFFSET.y)
+func _ui_scale() -> float:
+	return clampf(size.y / REF_HEIGHT, UI_SCALE_MIN, UI_SCALE_MAX)
+
+
+func _joy_radius() -> float:
+	return JOY_BASE_RADIUS * _ui_scale()
+
+
+func _is_portrait() -> bool:
+	return size.y > size.x
 
 
 func _button_at(p: Vector2) -> String:
-	var s := size
+	var k := _ui_scale()
 	for b in BUTTONS:
-		var c: Vector2 = s + (b["pos"] as Vector2)
-		if p.distance_to(c) <= (b["r"] as float):
+		var c: Vector2 = size + (b["pos"] as Vector2) * k
+		if p.distance_to(c) <= (b["r"] as float) * k:
 			return b["id"] as String
 	return ""
 
 
 func _input(event: InputEvent) -> void:
+	if _is_portrait():
+		queue_redraw()
+		return
 	if event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
-		if t.pressed:
+		if t.pressed and not t.canceled:
 			_touch_count += 1
 			_on_press(t.index, t.position)
 		else:
+			# Lifted or cancelled (e.g. the browser took the gesture): both end the touch.
 			_touch_count = maxi(_touch_count - 1, 0)
 			_on_release(t.index)
 	elif event is InputEventScreenDrag:
 		var d := event as InputEventScreenDrag
 		if d.index == _joy_touch:
-			_knob = (d.position - _joy_center()).limit_length(JOY_RADIUS)
-			move_vector = _knob / JOY_RADIUS
+			_update_stick(d.position)
 		elif d.index == _look_touch:
 			_look_delta += d.relative
 	queue_redraw()
+
+
+func _update_stick(pos: Vector2) -> void:
+	var r := _joy_radius()
+	_knob = (pos - _joy_origin).limit_length(r)
+	move_vector = _knob / r
 
 
 func _on_press(index: int, pos: Vector2) -> void:
@@ -115,10 +139,12 @@ func _on_press(index: int, pos: Vector2) -> void:
 			"jump":
 				jump_held = true
 		return
-	if _joy_touch == -1 and pos.x < size.x * JOY_ZONE_MAX_X:
+	# Floating stick: it appears under the finger, anywhere in the lower-left zone.
+	if _joy_touch == -1 and pos.x < size.x * JOY_ZONE_MAX_X and pos.y > size.y * JOY_ZONE_MIN_Y:
 		_joy_touch = index
-		_knob = (pos - _joy_center()).limit_length(JOY_RADIUS)
-		move_vector = _knob / JOY_RADIUS
+		_joy_origin = pos
+		_knob = Vector2.ZERO
+		move_vector = Vector2.ZERO
 		return
 	if _look_touch == -1:
 		_look_touch = index
@@ -137,24 +163,58 @@ func _on_release(index: int) -> void:
 		_look_touch = -1
 
 
+## Drops every active touch (focus lost, orientation changed).
+func _reset_touches() -> void:
+	_joy_touch = -1
+	_look_touch = -1
+	_knob = Vector2.ZERO
+	move_vector = Vector2.ZERO
+	_button_touches.clear()
+	_touch_count = 0
+	jump_held = false
+	queue_redraw()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_reset_touches()
+
+
 func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	var s := size
-	draw_string(font, Vector2(16, 28),
+	if _is_portrait():
+		draw_rect(Rect2(Vector2.ZERO, s), Color(0.03, 0.04, 0.05, 0.92))
+		draw_string(font, Vector2(0, s.y * 0.5 - 10), "Поверните телефон горизонтально",
+				HORIZONTAL_ALIGNMENT_CENTER, s.x, 24, Color(1, 1, 1, 0.95))
+		draw_string(font, Vector2(0, s.y * 0.5 + 24), "Управление рассчитано на альбомный режим",
+				HORIZONTAL_ALIGNMENT_CENTER, s.x, 15, Color(1, 1, 1, 0.6))
+		return
+
+	var k := _ui_scale()
+	var r_joy := _joy_radius()
+	draw_string(font, Vector2(16, 26),
 			"Мобильное управление · касаний: %d" % _touch_count,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 1, 0.7))
-	# Joystick base and knob.
-	var jc := _joy_center()
-	draw_circle(jc, JOY_RADIUS, Color(1, 1, 1, 0.12))
-	draw_arc(jc, JOY_RADIUS, 0.0, TAU, 48, Color(1, 1, 1, 0.35), 3.0)
-	draw_circle(jc + _knob, 38.0, Color(1, 1, 1, 0.35))
+			HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.7))
+
+	# Joystick: a faint hint ring where to touch, and the live stick while held.
+	if _joy_touch == -1:
+		var hint := Vector2(JOY_HINT_OFFSET.x * k, s.y - JOY_HINT_OFFSET.y * k)
+		draw_arc(hint, r_joy, 0.0, TAU, 48, Color(1, 1, 1, 0.25), 2.0)
+		draw_string(font, hint + Vector2(-r_joy, r_joy + 20), "ДВИЖЕНИЕ",
+				HORIZONTAL_ALIGNMENT_CENTER, r_joy * 2.0, 13, Color(1, 1, 1, 0.5))
+	else:
+		draw_circle(_joy_origin, r_joy, Color(1, 1, 1, 0.12))
+		draw_arc(_joy_origin, r_joy, 0.0, TAU, 48, Color(1, 1, 1, 0.35), 3.0)
+		draw_circle(_joy_origin + _knob, r_joy * 0.45, Color(1, 1, 1, 0.35))
+
 	# Buttons.
 	for b in BUTTONS:
-		var c: Vector2 = s + (b["pos"] as Vector2)
-		var r: float = b["r"]
+		var c: Vector2 = s + (b["pos"] as Vector2) * k
+		var r: float = (b["r"] as float) * k
 		var col: Color = b["color"]
 		var pressed: bool = _button_touches.values().has(b["id"])
 		draw_circle(c, r, Color(col.r, col.g, col.b, 0.7 if pressed else 0.35))
 		draw_arc(c, r, 0.0, TAU, 40, Color(1, 1, 1, 0.5), 2.0)
 		draw_string(font, c + Vector2(-r, 6), b["label"] as String,
-				HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, 16, Color(1, 1, 1, 0.9))
+				HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, 15, Color(1, 1, 1, 0.9))

@@ -25,11 +25,23 @@ func setup(recommend_mobile: bool) -> void:
 
 func _button_rects() -> Dictionary:
 	var s := size
-	var w := minf(BTN_MAX_WIDTH, s.x * 0.8)
-	var top := s.y * 0.5 - BTN_HEIGHT - GAP * 0.5
-	var pc := Rect2(Vector2(s.x * 0.5 - w * 0.5, top), Vector2(w, BTN_HEIGHT))
-	var mob := Rect2(Vector2(s.x * 0.5 - w * 0.5, top + BTN_HEIGHT + GAP), Vector2(w, BTN_HEIGHT))
-	return {"pc": pc, "mobile": mob}
+	if s.x >= s.y:
+		# Landscape: two buttons side by side.
+		var w := minf(BTN_MAX_WIDTH, (s.x - GAP * 3.0) * 0.5)
+		var h := minf(BTN_HEIGHT, s.y * 0.42)
+		var top := s.y * 0.5 - h * 0.5 + 16.0
+		var left := s.x * 0.5 - w - GAP * 0.5
+		return {
+			"pc": Rect2(Vector2(left, top), Vector2(w, h)),
+			"mobile": Rect2(Vector2(left + w + GAP, top), Vector2(w, h)),
+		}
+	# Portrait: stacked.
+	var w2 := minf(BTN_MAX_WIDTH, s.x * 0.8)
+	var top2 := s.y * 0.5 - BTN_HEIGHT - GAP * 0.5
+	return {
+		"pc": Rect2(Vector2(s.x * 0.5 - w2 * 0.5, top2), Vector2(w2, BTN_HEIGHT)),
+		"mobile": Rect2(Vector2(s.x * 0.5 - w2 * 0.5, top2 + BTN_HEIGHT + GAP), Vector2(w2, BTN_HEIGHT)),
+	}
 
 
 func _input(event: InputEvent) -> void:
@@ -61,12 +73,13 @@ func _choose(mobile: bool) -> void:
 func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	var s := size
-	draw_rect(Rect2(Vector2.ZERO, s), Color(0.05, 0.06, 0.08, 0.9))
-	draw_string(font, Vector2(0, s.y * 0.5 - BTN_HEIGHT - 60), "BLOX STRIKE",
-			HORIZONTAL_ALIGNMENT_CENTER, s.x, 44, Color(1, 1, 1, 0.95))
-	draw_string(font, Vector2(0, s.y * 0.5 - BTN_HEIGHT - 20), "Выберите управление",
-			HORIZONTAL_ALIGNMENT_CENTER, s.x, 20, Color(1, 1, 1, 0.6))
 	var rects := _button_rects()
+	var top: float = (rects["pc"] as Rect2).position.y
+	draw_rect(Rect2(Vector2.ZERO, s), Color(0.05, 0.06, 0.08, 0.9))
+	draw_string(font, Vector2(0, top - 64), "BLOX STRIKE",
+			HORIZONTAL_ALIGNMENT_CENTER, s.x, 40, Color(1, 1, 1, 0.95))
+	draw_string(font, Vector2(0, top - 34), "Выберите управление",
+			HORIZONTAL_ALIGNMENT_CENTER, s.x, 18, Color(1, 1, 1, 0.6))
 	_draw_button(font, rects["pc"], "ПК", "WASD · мышь", not _recommend_mobile)
 	_draw_button(font, rects["mobile"], "Мобильное", "джойстик · кнопки на экране", _recommend_mobile)
 
