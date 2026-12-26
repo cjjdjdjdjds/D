@@ -1,0 +1,17 @@
+# Render Blueprint: New + -> Blueprint -> выбрать репозиторий cjjdjdjdjds/D
+services:
+  - type: web
+    name: blox-strike-server
+    runtime: python
+    plan: free
+    rootDir: .
+    buildCommand: pip install -r server/requirements.txt
+    startCommand: python server/server.py
+    healthCheckPath: /
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      - key: TURSO_DATABASE_URL
+        sync: false   # значение вводится в панели Render, не в репозитории
+      - key: TURSO_AUTH_TOKEN
+        sync: false   # значение вводится в панели Render, не в репозитории
