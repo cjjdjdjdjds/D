@@ -23,6 +23,7 @@ const MELEE_RANGE := 1.8
 var _current: int = 0
 var _is_mobile := false
 var _started := false
+var _menu_layer: CanvasLayer
 var _touch: MobileControls
 var _ammo := MAG_SIZE
 var _reload_left := 0.0
@@ -41,10 +42,11 @@ func _ready() -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = 20
 	add_child(layer)
-	var menu := ModeSelect.new()
-	layer.add_child(menu)
-	menu.mode_chosen.connect(_on_mode_chosen)
-	menu.setup(DeviceInfo.is_mobile())
+	# Main menu first (Играть / Профиль / Инвентарь / Магазин / Настройки).
+	_menu_layer = layer
+	var main_menu := MainMenu.new()
+	layer.add_child(main_menu)
+	main_menu.play_requested.connect(_on_play_requested.bind(main_menu))
 	_build_hud()
 	_select(0)
 
@@ -63,6 +65,18 @@ func _build_hud() -> void:
 	_hud_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_hud_label.add_theme_font_size_override("font_size", 22)
 	layer.add_child(_hud_label)
+
+
+func _on_play_requested(main_menu: Control) -> void:
+	main_menu.queue_free()
+	var menu := ModeSelect.new()
+	_menu_layer.add_child(menu)
+	menu.mode_chosen.connect(_on_mode_chosen)
+	menu.setup(DeviceInfo.is_mobile())
+
+
+func _sens() -> float:
+	return float((SaveData.get_value("settings", {}) as Dictionary).get("sensitivity", 1.0))
 
 
 func _on_mode_chosen(mobile: bool) -> void:
@@ -95,8 +109,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var mm := event as InputEventMouseMotion
-		rotate_y(-mm.relative.x * MOUSE_SENS)
-		camera.rotation.x = clampf(camera.rotation.x - mm.relative.y * MOUSE_SENS, -1.45, 1.45)
+		rotate_y(-mm.relative.x * MOUSE_SENS * _sens())
+		camera.rotation.x = clampf(camera.rotation.x - mm.relative.y * MOUSE_SENS * _sens(), -1.45, 1.45)
 	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
