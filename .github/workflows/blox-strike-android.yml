@@ -78,9 +78,9 @@ jobs:
           mkdir -p build
           set +e
           ../godot-bin --headless --verbose --export-debug "Android" build/blox-strike.apk > export.log 2>&1
-          echo "export exit code: $?"
+          echo "::notice title=exit::export exit code: $?"
           ../godot-bin --headless --verbose --export-pack "Android" build/update.pck > pack.log 2>&1
-          echo "pack exit code: $?"
+          echo "::notice title=exit::pack exit code: $?"
           set -e
           # Surface the engine's own messages as annotations (raw logs are not downloadable).
           for f in export.log pack.log; do
@@ -89,6 +89,10 @@ jobs:
               | sed -E "s/^(.*)$/::notice title=${f}::\1/" || true
           done
           ls -la build || true
+          ls -la ~/.config/godot || true
+          echo "::notice title=env::java=$(java -version 2>&1 | head -1) sdk=$ANDROID_HOME keystore=$(ls -la $HOME/debug.keystore 2>&1 | tr -s ' ')"
+          ../godot-bin --headless --export-debug "Android" build/probe.apk > probe.log 2>&1; echo "::notice title=probe::exit=$?"
+          sed -E 's/\x1b\[[0-9;]*m//g' probe.log | tail -5 | sed -E 's/^(.*)$/::notice title=probe::\1/' || true
 
       - name: Check artifacts
         working-directory: blox-strike
