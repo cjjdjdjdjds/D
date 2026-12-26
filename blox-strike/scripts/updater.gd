@@ -1,32 +1,29 @@
 extends Node
-## In-game updates for the Android build (autoload, runs before the main scene).
+## In-app updates for the Android build (autoload, runs before the main scene).
 ##
-## Every build published to GitHub Releases has the tag "build-<N>" and two files:
-##   blox-strike.apk — full install (sideload once)
-##   update.pck      — content pack with the newest game files
+## Every push to main publishes a GitHub release "build-<N>" with blox-strike.apk.
 ## On start the game asks GitHub for the latest release. If its build number is
-## higher than the one running, a "Скачать обновление" banner appears. Tapping it
-## downloads update.pck, checks its SHA-256 and stores it. The pack is loaded on
-## the next start, before the main scene, so the new content is used cleanly.
-## Desktop editor and web builds do not check for updates.
+## higher than the running APK's, the banner "Скачать обновление" appears.
+## Tapping it downloads the APK, checks its SHA-256 when GitHub provides one, and
+## opens the system installer. The user confirms once. The app keeps its data,
+## because the new APK is signed with the same key.
+## Editor and web runs do not check for updates.
 
 const REPO := "cjjdjdjdjds/D"
 const API_URL := "https://api.github.com/repos/%s/releases/latest"
-const PCK_NAME := "update.pck"
-const PCK_PATH := "user://update.pck"
+const APK_NAME := "blox-strike.apk"
+const APK_PATH := "user://update.apk"
 const TMP_PATH := "user://update.part"
-const STATE_PATH := "user://update_state.json"
 const BUILD_INFO := "res://build_info.json"
-const BANNER_SIZE := Vector2(380, 56)
+const BANNER_SIZE := Vector2(400, 56)
 
 var base_build := 0
-var installed_build := 0
 var remote_build := 0
 
-var _state := "idle"  # idle | available | downloading | ready | error
+var _state := "idle"  # idle | available | downloading | installing | error | manual
 var _progress := 0.0
-var _pck_url := ""
-var _pck_sha := ""
+var _apk_url := ""
+var _apk_sha := ""
 var _api: HTTPRequest
 var _download: HTTPRequest
 var _panel: Control
@@ -35,12 +32,7 @@ var _panel: Control
 func _ready() -> void:
 	if OS.has_feature("editor") or OS.has_feature("web"):
 		return
-	# Read the APK's own build number first, before any update pack is mounted.
 	base_build = _read_base_build()
-	installed_build = _read_installed_build()
-	if installed_build > base_build and FileAccess.file_exists(PCK_PATH):
-		if not ProjectSettings.load_resource_pack(PCK_PATH, true):
-			push_warning("Update pack could not be loaded: " + PCK_PATH)
 	_build_ui()
 
 	_api = HTTPRequest.new()
@@ -63,7 +55,7 @@ func _process(_delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if _panel == null or (_state != "available" and _state != "error"):
+	if _panel == null or (_state != "available" and _state != "error" and _state != "manual"):
 		return
 	var pos := Vector2.INF
 	if event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed:
@@ -75,7 +67,10 @@ func _input(event: InputEvent) -> void:
 	if pos == Vector2.INF or not _banner_rect().has_point(pos):
 		return
 	get_viewport().set_input_as_handled()
-	_start_download()
+	if _state == "manual":
+		OS.shell_open(_apk_url)
+	else:
+		_start_download()
 
 
 func _on_api_completed(result: int, code: int, _headers: PackedStringArray,
@@ -92,20 +87,20 @@ func _on_api_completed(result: int, code: int, _headers: PackedStringArray,
 		return
 	var assets: Array = dict.get("assets", [])
 	for asset in assets:
-		if asset is Dictionary and str((asset as Dictionary).get("name", "")) == PCK_NAME:
+		if asset is Dictionary and str((asset as Dictionary).get("name", "")) == APK_NAME:
 			var a := asset as Dictionary
-			_pck_url = str(a.get("browser_download_url", ""))
-			_pck_sha = str(a.get("digest", "")).trim_prefix("sha256:")
+			_apk_url = str(a.get("browser_download_url", ""))
+			_apk_sha = str(a.get("digest", "")).trim_prefix("sha256:")
 			remote_build = tag.trim_prefix("build-").to_int()
-	if _pck_url != "" and remote_build > maxi(base_build, installed_build):
+	if _apk_url != "" and remote_build > base_build:
 		_set_state("available")
 
 
 func _start_download() -> void:
-	if _state == "downloading" or _pck_url == "":
+	if _state == "downloading" or _apk_url == "":
 		return
 	_download.download_file = TMP_PATH
-	_download.request(_pck_url, ["User-Agent: blox-strike-godot"])
+	_download.request(_apk_url, ["User-Agent: blox-strike-godot"])
 	_progress = 0.0
 	_set_state("downloading")
 
@@ -113,22 +108,27 @@ func _start_download() -> void:
 func _on_download_completed(result: int, code: int, _headers: PackedStringArray,
 		_body: PackedByteArray) -> void:
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
-		_fail()
+		_set_state("error")
 		return
-	if _pck_sha != "" and FileAccess.get_sha256(TMP_PATH) != _pck_sha:
+	if _apk_sha != "" and FileAccess.get_sha256(TMP_PATH) != _apk_sha:
 		DirAccess.remove_absolute(TMP_PATH)
-		_fail()
+		_set_state("error")
 		return
-	if FileAccess.file_exists(PCK_PATH):
-		DirAccess.remove_absolute(PCK_PATH)
-	DirAccess.rename_absolute(TMP_PATH, PCK_PATH)
-	installed_build = remote_build
-	_save_state()
-	_set_state("ready")
+	if FileAccess.file_exists(APK_PATH):
+		DirAccess.remove_absolute(APK_PATH)
+	DirAccess.rename_absolute(TMP_PATH, APK_PATH)
+	_install()
 
 
-func _fail() -> void:
-	_set_state("error")
+func _install() -> void:
+	var path := ProjectSettings.globalize_path(APK_PATH)
+	if Engine.has_singleton("ApkInstaller"):
+		var ok: bool = Engine.get_singleton("ApkInstaller").installApk(path)
+		_set_state("installing" if ok else "error")
+	else:
+		# Plugin not in this build: let the browser / download manager install it.
+		OS.shell_open(_apk_url)
+		_set_state("manual")
 
 
 func _set_state(s: String) -> void:
@@ -144,21 +144,6 @@ func _read_base_build() -> int:
 	if typeof(data) == TYPE_DICTIONARY:
 		return int((data as Dictionary).get("build", 0))
 	return 0
-
-
-func _read_installed_build() -> int:
-	if not FileAccess.file_exists(STATE_PATH):
-		return 0
-	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(STATE_PATH))
-	if typeof(data) == TYPE_DICTIONARY:
-		return int((data as Dictionary).get("installed_build", 0))
-	return 0
-
-
-func _save_state() -> void:
-	var f := FileAccess.open(STATE_PATH, FileAccess.WRITE)
-	if f:
-		f.store_string(JSON.stringify({"installed_build": installed_build}))
 
 
 # --- banner UI ----------------------------------------------------------
@@ -185,10 +170,12 @@ func _banner_text() -> String:
 			return "Скачать обновление (сборка %d)" % remote_build
 		"downloading":
 			return "Загрузка обновления... %d%%" % int(_progress * 100.0)
-		"ready":
-			return "Обновление скачано. Перезапустите игру"
+		"installing":
+			return "Подтвердите установку на экране"
 		"error":
 			return "Не удалось скачать. Нажмите, чтобы повторить"
+		"manual":
+			return "Установите APK из загрузок (нажмите)"
 	return ""
 
 

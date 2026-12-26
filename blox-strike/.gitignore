@@ -3,3 +3,4 @@ __pycache__/
 .godot/
 build/
 build_info.json
+addons/apk_installer/apk_installer.aar

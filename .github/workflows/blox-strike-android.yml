@@ -32,6 +32,17 @@ jobs:
           yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses > /dev/null || true
           "$SDKMANAGER" --sdk_root="$SDK" "platform-tools" "build-tools;35.0.0" "platforms;android-35"
 
+      - name: Build ApkInstaller plugin (AAR)
+        working-directory: blox-strike/addons/apk_installer/plugin
+        run: |
+          set -euo pipefail
+          # Gradle 8.10 runs the Android library build (AGP 8.7) for the plugin.
+          curl -fsSL -o gradle.zip https://services.gradle.org/distributions/gradle-8.10.2-bin.zip
+          unzip -q gradle.zip -d "$HOME/gradle"
+          "$HOME/gradle/gradle-8.10.2/bin/gradle" --no-daemon -q assembleRelease
+          cp build/outputs/aar/*-release.aar ../apk_installer.aar
+          ls -la ../apk_installer.aar
+
       - name: Install Godot ${{ env.GODOT_VERSION }} and export templates
         run: |
           set -euo pipefail
@@ -53,9 +64,8 @@ jobs:
           set -euo pipefail
           echo "{\"build\": ${BUILD}}" > build_info.json
           sed -i "s/^version\/code=.*/version\/code=${BUILD}/" export_presets.cfg
-          keytool -genkeypair -v -keystore "$HOME/debug.keystore" -storepass android \
-            -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 \
-            -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          # Same signing key in every build, so an installed APK can be updated in place.
+          cp signing/update-key.p12 "$HOME/debug.keystore"
           mkdir -p "$HOME/.config/godot"
           cat > "$HOME/.config/godot/editor_settings-4.8.tres" <<EOF_SETTINGS
           [gd_resource type="EditorSettings" format=3]
@@ -101,6 +111,7 @@ jobs:
         run: |
           test -s build/blox-strike.apk
           test -s build/update.pck
+          test -s build/blox-strike.apk
 
       - name: Publish release build-N
         working-directory: blox-strike
@@ -112,4 +123,4 @@ jobs:
           gh release create "build-${BUILD}" build/blox-strike.apk build/update.pck \
             --repo "$GITHUB_REPOSITORY" --latest \
             --title "Blox Strike build ${BUILD}" \
-            --notes "APK (install once) and update.pck (game update). Build ${BUILD}."
+            --notes "Build ${BUILD}. blox-strike.apk installs in-app via the Скачать обновление button."
