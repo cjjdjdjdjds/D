@@ -1,9 +1,11 @@
 extends CharacterBody3D
 ## Minimal FPS controller for the test range.
 ##
-## WASD — move, mouse — look, Space — jump, Shift — sprint,
-## LMB — attack, R — reload, F — inspect, 1/2 — switch weapon,
-## Esc — release the mouse (click again to capture).
+## Desktop: WASD — move, mouse — look, Space — jump, Shift — sprint,
+##          LMB — attack, R — reload, F — inspect, 1/2 — switch weapon,
+##          Esc — release the mouse (click again to capture).
+## Mobile:  on-screen joystick (move), drag on the right side (look),
+##          buttons for fire / jump / reload / inspect / switch.
 
 const SPEED := 5.0
 const SPRINT_SPEED := 8.0
@@ -12,6 +14,8 @@ const GRAVITY := 12.0
 const MOUSE_SENS := 0.0022
 
 var _current: int = 0
+var _is_mobile := false
+var _touch: MobileControls
 
 @onready var camera: Camera3D = $Camera3D
 @onready var weapons: Array[WeaponAnimator] = [
@@ -21,11 +25,28 @@ var _current: int = 0
 
 
 func _ready() -> void:
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_is_mobile = DeviceInfo.is_mobile()
+	if _is_mobile:
+		print("Device: mobile — touch controls enabled")
+		_setup_touch_controls()
+	else:
+		print("Device: desktop — keyboard and mouse")
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_select(0)
 
 
+func _setup_touch_controls() -> void:
+	_touch = MobileControls.new()
+	add_child(_touch)
+	_touch.attack_pressed.connect(func() -> void: _weapon().play_attack())
+	_touch.reload_pressed.connect(func() -> void: _weapon().play_reload())
+	_touch.inspect_pressed.connect(func() -> void: _weapon().play_inspect())
+	_touch.switch_pressed.connect(func() -> void: _select((_current + 1) % weapons.size()))
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if _is_mobile:
+		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var mm := event as InputEventMouseMotion
 		rotate_y(-mm.relative.x * MOUSE_SENS)
@@ -54,9 +75,15 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if _is_mobile and _touch:
+		var look := _touch.consume_look_delta()
+		rotate_y(-look.x * MobileControls.LOOK_SENS)
+		camera.rotation.x = clampf(camera.rotation.x - look.y * MobileControls.LOOK_SENS, -1.45, 1.45)
+
+	var jumping := Input.is_physical_key_pressed(KEY_SPACE) or (_touch != null and _touch.jump_held)
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta
-	elif Input.is_physical_key_pressed(KEY_SPACE):
+	elif jumping:
 		velocity.y = JUMP_VELOCITY
 
 	var input_dir := Vector2.ZERO
@@ -68,8 +95,12 @@ func _physics_process(delta: float) -> void:
 		input_dir.x -= 1.0
 	if Input.is_physical_key_pressed(KEY_D):
 		input_dir.x += 1.0
+	if _touch:
+		input_dir += _touch.move_vector
+		input_dir = input_dir.limit_length(1.0)
 
-	var speed := SPRINT_SPEED if Input.is_key_pressed(KEY_SHIFT) else SPEED
+	var sprinting := Input.is_key_pressed(KEY_SHIFT)
+	var speed := SPRINT_SPEED if sprinting else SPEED
 	var dir := (transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)).normalized()
 	if dir != Vector3.ZERO:
 		velocity.x = dir.x * speed
