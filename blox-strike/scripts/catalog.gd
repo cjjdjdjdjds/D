@@ -7,13 +7,18 @@ extends RefCounted
 const ITEMS := [
 	{"id": "ak47", "name": "AK-47", "slot": "primary", "price": 2700,
 		"model": "res://models/ak47.glb"},
-	{"id": "m4", "name": "M4A1", "slot": "primary", "price": 3100, "model": ""},
-	{"id": "awp", "name": "AWP", "slot": "primary", "price": 4750, "model": ""},
-	{"id": "usp", "name": "USP-S", "slot": "secondary", "price": 200, "model": ""},
-	{"id": "deagle", "name": "Desert Eagle", "slot": "secondary", "price": 700, "model": ""},
+	{"id": "m4", "name": "M4A1", "slot": "primary", "price": 3100,
+		"model": "res://models/m4.glb"},
+	{"id": "awp", "name": "AWP", "slot": "primary", "price": 4750,
+		"model": "res://models/awp.glb"},
+	{"id": "usp", "name": "USP-S", "slot": "secondary", "price": 200,
+		"model": "res://models/usp.glb"},
+	{"id": "deagle", "name": "Desert Eagle", "slot": "secondary", "price": 700,
+		"model": "res://models/deagle.glb"},
 	{"id": "knife", "name": "Нож", "slot": "melee", "price": 0,
 		"model": "res://models/knife.glb"},
-	{"id": "m9", "name": "M9 Bayonet", "slot": "melee", "price": -1, "model": ""},
+	{"id": "m9", "name": "M9 Bayonet", "slot": "melee", "price": -1,
+		"model": "res://models/m9.glb"},
 ]
 
 const SLOTS := {"primary": "Основное", "secondary": "Пистолет", "melee": "Нож"}
