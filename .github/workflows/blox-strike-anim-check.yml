@@ -32,6 +32,9 @@ jobs:
           ../godot-bin --headless --script res://tests/anim_check.gd > anim.log 2>&1 || true
           grep "ANIMCHECK" anim.log | sed -E 's/^ANIMCHECK (.*)$/::notice title=animcheck::\1/' || true
           ../godot-bin --headless --script res://tests/menu_check.gd > menu.log 2>&1 || echo "::error title=menucheck::menu check exit code $?"
-          grep "MENUCHECK" menu.log | sed -E 's/^MENUCHECK (.*)$/::notice title=menucheck::\1/' || true
+          # One annotation for all menu results (GitHub shows only ~10 per step).
+          menu=$(grep "MENUCHECK" menu.log | sed -E 's/^MENUCHECK //' | tr '\n' '|' | tail -c 900 || true)
+          echo "::notice title=menucheck::${menu:-no output}"
+          grep -E "ERROR|at:" menu.log | head -5 | tr '\n' '|' | sed -E 's/^/::notice title=menu-errors::/' || true
           grep -iE "error|warning" anim.log | head -40 | sed -E 's/^(.*)$/::error title=godot::\1/' || true
           grep -iE "error|warning" import.log | head -20 | sed -E 's/^(.*)$/::warning title=import::\1/' || true
