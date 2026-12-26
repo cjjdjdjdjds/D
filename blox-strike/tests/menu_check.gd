@@ -39,6 +39,7 @@ func _process(_delta: float) -> bool:
 			"nick is saved and trimmed")
 		_check(not SaveData.set_nick("   "), "empty nick rejected")
 		_check_login()
+		_check_weapons()
 		print("MENUCHECK DONE fails=%d" % _fail)
 		quit(1 if _fail > 0 else 0)
 		return true
@@ -68,3 +69,24 @@ func _check_login() -> void:
 	_check(int(SaveData.export_profile().get("gold", 0)) == 4321, "profile exported for upload")
 	server.free()
 	login.free()
+
+
+func _check_weapons() -> void:
+	for item in Catalog.ITEMS:
+		if str(item.get("scene", "")) == "":
+			continue
+		var id: String = item["id"]
+		_check(ResourceLoader.exists(item["scene"]), "%s scene exists" % id)
+		var node := (load(item["scene"]) as PackedScene).instantiate() as WeaponAnimator
+		root.add_child(node)
+		var player := node.get_node("AnimationPlayer") as AnimationPlayer
+		_check(player.has_animation("draw") and player.has_animation("attack"),
+			"%s has draw and attack clips" % id)
+		if item["slot"] == "melee":
+			_check(player.has_animation("flip") and player.has_animation("inspect"),
+				"%s has knife flip and inspect" % id)
+		else:
+			_check(player.has_animation("reload") and player.has_animation("fire"),
+				"%s has reload and fire clips" % id)
+		_check(int(item.get("mag", 1)) > 0 or item["slot"] == "melee", "%s has a magazine size" % id)
+		node.free()

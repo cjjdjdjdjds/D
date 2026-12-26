@@ -23,6 +23,8 @@ const BASE_POS_KNIFE := Vector3(0.20, -0.18, -0.40)
 # Knife blade points along -Z in the model; a positive X tilt raises the tip.
 const BASE_ROT_KNIFE := Vector3(1.1, -0.15, 0.0)
 
+## rifle and pistol use the firearm clips (reload, fire, attack); knife uses the blade clips.
+@export_enum("rifle", "pistol", "knife") var kind := "rifle"
 var _player: AnimationPlayer
 var _pivot: Node3D
 var _magazine: Node3D
@@ -37,7 +39,7 @@ func _ready() -> void:
 	_player = $AnimationPlayer as AnimationPlayer
 	_magazine = find_child("Magazine", true, false) as Node3D
 	_bolt = find_child("Bolt", true, false) as Node3D
-	_is_ak = _magazine != null
+	_is_ak = kind != "knife"
 	if _is_ak:
 		_base_pos = BASE_POS_AK
 		_base_rot = BASE_ROT_AK
