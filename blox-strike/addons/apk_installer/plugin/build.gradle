@@ -1,0 +1,28 @@
+plugins {
+    id 'com.android.library' version '8.7.3'
+}
+
+repositories {
+    google()
+    mavenCentral()
+}
+
+android {
+    namespace 'com.blockstrike.installer'
+    compileSdk 35
+
+    defaultConfig {
+        minSdk 24
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // Godot's Android API (provided by the engine at runtime).
+    compileOnly 'org.godotengine:godot:4.8.0.stable'
+    implementation 'androidx.core:core:1.13.1'
+}
