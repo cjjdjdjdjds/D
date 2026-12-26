@@ -13,7 +13,7 @@ const ITEMS := [
 	{"id": "deagle", "name": "Desert Eagle", "slot": "secondary", "price": 700, "model": ""},
 	{"id": "knife", "name": "Нож", "slot": "melee", "price": 0,
 		"model": "res://models/knife.glb"},
-	{"id": "m9", "name": "M9 Bayonet", "slot": "melee", "price": 1500, "model": ""},
+	{"id": "m9", "name": "M9 Bayonet", "slot": "melee", "price": -1, "model": ""},
 ]
 
 const SLOTS := {"primary": "Основное", "secondary": "Пистолет", "melee": "Нож"}
