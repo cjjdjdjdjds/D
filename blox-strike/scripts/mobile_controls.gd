@@ -12,6 +12,7 @@ signal attack_pressed
 signal reload_pressed
 signal inspect_pressed
 signal switch_pressed
+signal melee_pressed
 
 const LOOK_SENS := 0.006
 const REF_HEIGHT := 480.0
@@ -45,11 +46,17 @@ const BUTTONS := [
 		"id": "switch", "label": "1/2", "pos": Vector2(-320, -100), "r": 34.0,
 		"color": Color(0.6, 0.6, 0.65),
 	},
+	{
+		"id": "melee", "label": "УДАР", "pos": Vector2(-320, -205), "r": 34.0,
+		"color": Color(0.7, 0.5, 0.3),
+	},
 ]
 
 ## Read by the player every frame.
 var move_vector := Vector2.ZERO
 var jump_held := false
+## True while the fire button is held (AK fires automatically while held).
+var attack_held := false
 
 var _look_delta := Vector2.ZERO
 var _joy_touch := -1
@@ -130,7 +137,10 @@ func _on_press(index: int, pos: Vector2) -> void:
 		_button_touches[index] = btn
 		match btn:
 			"attack":
+				attack_held = true
 				attack_pressed.emit()
+			"melee":
+				melee_pressed.emit()
 			"reload":
 				reload_pressed.emit()
 			"inspect":
@@ -147,7 +157,8 @@ func _on_press(index: int, pos: Vector2) -> void:
 		_knob = Vector2.ZERO
 		move_vector = Vector2.ZERO
 		return
-	if _look_touch == -1:
+	# Look only starts on the right half, so a stray left-side touch never turns the view.
+	if _look_touch == -1 and pos.x >= _view().x * 0.5:
 		_look_touch = index
 
 
@@ -155,6 +166,8 @@ func _on_release(index: int) -> void:
 	if _button_touches.has(index):
 		if _button_touches[index] == "jump":
 			jump_held = false
+		elif _button_touches[index] == "attack":
+			attack_held = false
 		_button_touches.erase(index)
 	if index == _joy_touch:
 		_joy_touch = -1
@@ -173,6 +186,7 @@ func _reset_touches() -> void:
 	_button_touches.clear()
 	_touch_count = 0
 	jump_held = false
+	attack_held = false
 	queue_redraw()
 
 

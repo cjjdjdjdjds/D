@@ -7,6 +7,8 @@ extends Node3D
 ##   AnimationPlayer
 ##
 ## On _ready() this script builds keyframed clips in code:
+##   "draw"    — raise the weapon from below (on equip)
+##   "fire"    — AK: short recoil kick (on every shot)
 ##   "reload"  — AK: magazine out/in + bolt rack; knife: flip trick
 ##   "attack"  — AK: melee bash; knife: slash
 ##   "inspect" — slow turn to show the weapon
@@ -18,7 +20,8 @@ extends Node3D
 const BASE_POS_AK := Vector3(0.24, -0.20, -0.55)
 const BASE_ROT_AK := Vector3(0.0, 0.12, 0.0)
 const BASE_POS_KNIFE := Vector3(0.20, -0.18, -0.40)
-const BASE_ROT_KNIFE := Vector3(0.0, -0.15, 0.0)
+# Knife blade points along -Z in the model; a positive X tilt raises the tip.
+const BASE_ROT_KNIFE := Vector3(1.1, -0.15, 0.0)
 
 var _player: AnimationPlayer
 var _pivot: Node3D
@@ -65,11 +68,22 @@ func play_inspect() -> void:
 	_player.play("inspect")
 
 
+func play_draw() -> void:
+	_player.play("draw")
+
+
+func play_fire() -> void:
+	if _is_ak:
+		_player.play("fire")
+
+
 # --- animation building -------------------------------------------------
 
 func _build_animations() -> void:
+	_build_draw()
 	if _is_ak:
 		_build_reload()
+		_build_fire_ak()
 		_build_attack_ak()
 		_build_inspect_ak()
 	else:
@@ -78,18 +92,21 @@ func _build_animations() -> void:
 		_build_inspect_knife()
 
 
-func _pos_track(anim: Animation, node: Node3D) -> int:
-	var t := anim.add_track(Animation.TYPE_POSITION_3D)
-	anim.track_set_path(t, NodePath(str(get_path_to(node)) + ":position"))
+# Position and rotation use VALUE tracks with Vector3 keys, which is what
+# Node3D.position and Node3D.rotation (Euler angles) expect.
+func _vec_track(anim: Animation, node: Node3D, prop: String) -> int:
+	var t := anim.add_track(Animation.TYPE_VALUE)
+	anim.track_set_path(t, NodePath(str(get_path_to(node)) + ":" + prop))
 	anim.track_set_interpolation_type(t, Animation.INTERPOLATION_CUBIC)
 	return t
+
+
+func _pos_track(anim: Animation, node: Node3D) -> int:
+	return _vec_track(anim, node, "position")
 
 
 func _rot_track(anim: Animation, node: Node3D) -> int:
-	var t := anim.add_track(Animation.TYPE_ROTATION_3D)
-	anim.track_set_path(t, NodePath(str(get_path_to(node)) + ":rotation"))
-	anim.track_set_interpolation_type(t, Animation.INTERPOLATION_CUBIC)
-	return t
+	return _vec_track(anim, node, "rotation")
 
 
 func _key(anim: Animation, track: int, time: float, value: Variant) -> void:
@@ -105,7 +122,37 @@ func _new_anim(length: float) -> Animation:
 
 
 func _register(anim: Animation, clip_name: String) -> void:
-	_player.add_animation(clip_name, anim)
+	if not _player.has_animation_library(""):
+		_player.add_animation_library("", AnimationLibrary.new())
+	_player.get_animation_library("").add_animation(clip_name, anim)
+
+
+func _build_draw() -> void:
+	# Start low and turned away, then raise the weapon into the view.
+	var anim := _new_anim(0.5)
+	var p_pos := _pos_track(anim, _pivot)
+	var p_rot := _rot_track(anim, _pivot)
+	var low_pos := _base_pos + Vector3(0.0, -0.45, 0.1)
+	var low_rot := _base_rot + Vector3(-1.2, 0.0, 0.0)
+	_key(anim, p_pos, 0.0, low_pos)
+	_key(anim, p_pos, 0.5, _base_pos)
+	_key(anim, p_rot, 0.0, low_rot)
+	_key(anim, p_rot, 0.5, _base_rot)
+	_register(anim, "draw")
+
+
+func _build_fire_ak() -> void:
+	# Recoil: the muzzle kicks up and back, then settles.
+	var anim := _new_anim(0.12)
+	var p_pos := _pos_track(anim, _pivot)
+	var p_rot := _rot_track(anim, _pivot)
+	_key(anim, p_pos, 0.0, _base_pos)
+	_key(anim, p_pos, 0.03, _base_pos + Vector3(0.0, 0.01, 0.05))
+	_key(anim, p_pos, 0.12, _base_pos)
+	_key(anim, p_rot, 0.0, _base_rot)
+	_key(anim, p_rot, 0.03, _base_rot + Vector3(-0.08, 0.0, 0.0))
+	_key(anim, p_rot, 0.12, _base_rot)
+	_register(anim, "fire")
 
 
 func _build_reload() -> void:
