@@ -492,9 +492,9 @@ def build_ak47(wood_png, metal_png, steel_png):
                           trans=(0, -0.03, 0.13))
     children.append(part("Grip", grip, wood, COL_WOOD))
     # Magazine: curved extruded profile (animated in reload)
-    mag_profile = [(0.01, -0.03), (-0.02, -0.12), (-0.05, -0.20),
-                   (-0.075, -0.27), (-0.03, -0.29), (0.0, -0.21),
-                   (0.025, -0.12), (0.05, -0.03)]
+    mag_profile = [(0.01, -0.03), (-0.015, -0.09), (-0.04, -0.14),
+                   (-0.055, -0.175), (-0.025, -0.185), (0.0, -0.14),
+                   (0.025, -0.09), (0.045, -0.03)]
     children.append(part("Magazine", make_extrude(mag_profile, 0.028),
                          metal, COL_METAL))
     # Sights
