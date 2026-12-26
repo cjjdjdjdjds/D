@@ -63,8 +63,10 @@ async def run_checks():
 
         r = await send(ws, {"type": "login", "login": "player_1", "password": "secret1"})
         await check("login ok", r.get("type") == "ok", fails)
-        await check("profile loaded from store", r.get("profile", {}).get("gold") == 1500, fails)
-        await check("owned loaded", r.get("profile", {}).get("owned") == ["usp"], fails)
+        await check("gold from client ignored (stays 1000)", r.get("profile", {}).get("gold") == 1000, fails)
+        await check("owned from client ignored", r.get("profile", {}).get("owned") == ["ak47", "knife"], fails)
+        r = await send(ws, {"type": "buy", "item": "usp"})
+        await check("buy works after login", r.get("type") == "ok" and r.get("gold") == 800, fails)
 
         r = await send(ws, {"type": "save", "profile": {"gold": 1700, "owned": ["usp"]}})
         await check("save after login", r.get("type") == "ok", fails)
