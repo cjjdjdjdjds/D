@@ -1,38 +1,49 @@
 class_name TouchUI
 extends Node
-## Temporary on-screen report of the last tap (used to find why taps fail on phones).
-## It does not handle input: Buttons get taps through touch-to-mouse emulation.
+## Temporary on-screen log (used to find why taps and the keyboard fail on phones).
+## Shows the last taps and the last screen steps. It does not handle input.
 
-var _debug: Label
+static var _label: Label
+static var _lines: Array[String] = []
 
 
-static func attach(root: Control) -> void:
-	var t := TouchUI.new()
-	root.add_child(t)
+static func attach(_root: Control) -> void:
+	_ensure()
+
+
+static func log(text: String) -> void:
+	_ensure()
+	_lines.append(text)
+	while _lines.size() > 5:
+		_lines.pop_front()
+	_label.text = "\n".join(_lines)
+
+
+static func _ensure() -> void:
+	if is_instance_valid(_label):
+		return
 	var layer := CanvasLayer.new()
-	layer.layer = 60
-	t.add_child(layer)
-	t._debug = Label.new()
-	t._debug.text = "ввод: событий нет"
-	t._debug.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	t._debug.offset_top = -40.0
-	t._debug.offset_bottom = -8.0
-	t._debug.offset_left = 8.0
-	t._debug.offset_right = 600.0
-	t._debug.add_theme_font_size_override("font_size", 16)
-	t._debug.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_child(t._debug)
+	layer.layer = 100
+	_label = Label.new()
+	_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_label.offset_top = -130.0
+	_label.offset_bottom = -4.0
+	_label.offset_left = 8.0
+	_label.offset_right = -8.0
+	_label.add_theme_font_size_override("font_size", 14)
+	_label.add_theme_color_override("font_color", Color(1, 1, 0.4))
+	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(_label)
+	layer.add_child(TouchUI.new())
+	var tree := Engine.get_main_loop() as SceneTree
+	tree.root.add_child.call_deferred(layer)
+	log("журнал: готов, платформа %s" % OS.get_name())
 
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed:
 		var p := (event as InputEventScreenTouch).position
-		_show("касание (%d, %d)" % [p.x, p.y])
+		TouchUI.log("касание (%d, %d)" % [p.x, p.y])
 	elif event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
 		var p := (event as InputEventMouseButton).position
-		_show("клик (%d, %d)" % [p.x, p.y])
-
-
-func _show(text: String) -> void:
-	if is_instance_valid(_debug):
-		_debug.text = "ввод: " + text
+		TouchUI.log("клик (%d, %d)" % [p.x, p.y])
