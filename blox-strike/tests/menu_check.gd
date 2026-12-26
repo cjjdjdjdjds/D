@@ -32,8 +32,12 @@ func _process(_delta: float) -> bool:
 		SaveData.equip("secondary", "usp")
 		_check((SaveData.get_value("equipped", {}) as Dictionary).get("secondary", "") == "usp",
 			"usp equipped as secondary")
-		_check(Catalog.get_item("m9").has("price"), "m9 is in the catalog")
-		_check(Catalog.get_item("m9")["price"] == 1500, "m9 price 1500")
+		_check(Catalog.is_market(Catalog.get_item("m9")), "m9 is market-only")
+		_check(not SaveData.buy("m9"), "m9 cannot be bought in the shop")
+		_check(SaveData.get_uid().length() == 8, "player id is 8 digits")
+		_check(SaveData.set_nick("  Ivan  ") and SaveData.get_value("nick", "") == "Ivan",
+			"nick is saved and trimmed")
+		_check(not SaveData.set_nick("   "), "empty nick rejected")
 		print("MENUCHECK DONE fails=%d" % _fail)
 		quit(1 if _fail > 0 else 0)
 		return true

@@ -20,11 +20,34 @@ static func _ensure() -> void:
 		if typeof(parsed) == TYPE_DICTIONARY:
 			for key in parsed:
 				_data[key] = parsed[key]
+	if str(_data.get("uid", "")) == "":
+		_data["uid"] = _new_uid()
+		save()
+
+
+## Random 8-digit player ID, created once per profile.
+static func _new_uid() -> String:
+	return str(randi_range(10000000, 99999999))
+
+
+static func get_uid() -> String:
+	_ensure()
+	return str(_data.get("uid", ""))
+
+
+## Returns false if the nick is empty after trimming.
+static func set_nick(nick: String) -> bool:
+	var clean := nick.strip_edges()
+	if clean == "":
+		return false
+	set_value("nick", clean.left(16))
+	return true
 
 
 static func _defaults() -> Dictionary:
 	return {
 		"nick": "Player",
+		"uid": "",
 		"gold": START_GOLD,
 		"owned": ["ak47", "knife"],
 		"equipped": {"primary": "ak47", "secondary": "", "melee": "knife"},
@@ -56,7 +79,7 @@ static func owns(id: String) -> bool:
 
 static func buy(id: String) -> bool:
 	var item := Catalog.get_item(id)
-	if item.is_empty() or owns(id):
+	if item.is_empty() or owns(id) or Catalog.is_market(item):
 		return false
 	var gold: int = get_value("gold", 0)
 	var price: int = item["price"]

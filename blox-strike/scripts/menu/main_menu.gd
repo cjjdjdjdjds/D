@@ -113,21 +113,23 @@ func _on_play_pressed() -> void:
 
 func _section_profile() -> void:
 	var stats: Dictionary = SaveData.get_value("stats", {})
+	_text("ID игрока: %s" % SaveData.get_uid())
 	_text("Ник: %s" % SaveData.get_value("nick", "Player"))
 	_text("Убийства: %d    Смерти: %d    Победы: %d" % [
 		int(stats.get("kills", 0)), int(stats.get("deaths", 0)), int(stats.get("wins", 0))])
+	_text("Новый ник (до 16 символов):", 16)
 	var edit := LineEdit.new()
+	edit.placeholder_text = "Введите ник"
 	edit.text = str(SaveData.get_value("nick", "Player"))
 	edit.max_length = 16
 	edit.custom_minimum_size = Vector2(0, 48)
-	edit.text_submitted.connect(_on_nick_submitted)
 	_panel.add_child(edit)
+	var b := _button("Сохранить ник")
+	b.pressed.connect(_on_nick_save.bind(edit))
 
 
-func _on_nick_submitted(text: String) -> void:
-	var nick := text.strip_edges()
-	if nick != "":
-		SaveData.set_value("nick", nick)
+func _on_nick_save(edit: LineEdit) -> void:
+	if SaveData.set_nick(edit.text):
 		_open(_current)
 
 
@@ -155,6 +157,9 @@ func _section_shop() -> void:
 		for item in Catalog.by_slot(slot):
 			if SaveData.owns(item["id"]):
 				_text("%s — куплено" % item["name"], 16)
+				continue
+			if Catalog.is_market(item):
+				_text("%s — только на рынке (цену задают игроки)" % item["name"], 16)
 				continue
 			var can := int(SaveData.get_value("gold", 0)) >= int(item["price"])
 			var b := _button("%s — %d голды" % [item["name"], item["price"]], can)
