@@ -75,12 +75,19 @@ jobs:
       - name: Export APK and update pack
         working-directory: blox-strike
         run: |
-          set -uo pipefail
           mkdir -p build
-          ../godot-bin --headless --export-debug "Android" build/blox-strike.apk > export.log 2>&1
-          ../godot-bin --headless --export-pack "Android" build/update.pck >> export.log 2>&1
-          grep -iE "error" export.log | head -20 | sed -E 's/^(.*)$/::error title=export::\1/' || true
-          ls -la build
+          ../godot-bin --headless --export-debug "Android" build/blox-strike.apk > export.log 2>&1 || true
+          ../godot-bin --headless --export-pack "Android" build/update.pck > pack.log 2>&1 || true
+          # Surface the engine's own messages as annotations (raw logs are not downloadable).
+          grep -vE "^\s*$" export.log | tail -60 | sed -E 's/^(.*)$/::notice title=export-log::\1/' || true
+          grep -vE "^\s*$" pack.log | tail -30 | sed -E 's/^(.*)$/::notice title=pack-log::\1/' || true
+          ls -la build || true
+
+      - name: Check artifacts
+        working-directory: blox-strike
+        run: |
+          test -s build/blox-strike.apk
+          test -s build/update.pck
 
       - name: Publish release build-N
         working-directory: blox-strike
