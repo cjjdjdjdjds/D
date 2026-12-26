@@ -1,0 +1,35 @@
+name: Blox Strike — headless animation check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GODOT_VERSION: "4.8-stable"
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Godot ${{ env.GODOT_VERSION }}
+        run: |
+          set -euo pipefail
+          BASE=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}
+          curl -fsSL -o godot.zip "$BASE/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q godot.zip && mv Godot_v${GODOT_VERSION}_linux.x86_64 godot-bin && chmod +x godot-bin
+
+      - name: Import project resources
+        working-directory: blox-strike
+        run: ../godot-bin --headless --import > import.log 2>&1 || true
+
+      - name: Run animation check
+        working-directory: blox-strike
+        run: |
+          ../godot-bin --headless --script res://tests/anim_check.gd > anim.log 2>&1 || true
+          grep "ANIMCHECK" anim.log | sed -E 's/^ANIMCHECK (.*)$/::notice title=animcheck::\1/' || true
+          grep -iE "error|warning" anim.log | head -40 | sed -E 's/^(.*)$/::error title=godot::\1/' || true
+          grep -iE "error|warning" import.log | head -20 | sed -E 's/^(.*)$/::warning title=import::\1/' || true
