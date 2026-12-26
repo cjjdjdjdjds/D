@@ -55,6 +55,7 @@ func _ready() -> void:
 	_panel.add_theme_constant_override("separation", 12)
 	scroll.add_child(_panel)
 	_open(0)
+	TouchUI.attach(self)
 
 
 func _open(index: int) -> void:

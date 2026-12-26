@@ -62,6 +62,7 @@ func _ready() -> void:
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_status)
+	TouchUI.attach(self)
 
 
 func _button(box: VBoxContainer, text: String, handler: Callable) -> Button:
