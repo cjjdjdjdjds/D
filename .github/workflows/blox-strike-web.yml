@@ -1,0 +1,63 @@
+name: Blox Strike — web build & GitHub Pages
+
+on:
+  push:
+    branches: [main, arena/8fedbbcd-d]
+    paths: ["blox-strike/**", ".github/workflows/blox-strike-web.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: "4.8-stable"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Godot ${{ env.GODOT_VERSION }} and export templates
+        run: |
+          set -euo pipefail
+          BASE=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}
+          curl -fsSL -o godot.zip "$BASE/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          curl -fsSL -o templates.tpz "$BASE/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          unzip -q godot.zip && mv Godot_v${GODOT_VERSION}_linux.x86_64 godot-bin && chmod +x godot-bin
+          TPL_DIR="$HOME/.local/share/godot/export_templates/4.8.stable"
+          mkdir -p "$TPL_DIR"
+          unzip -q templates.tpz -d tpl_tmp
+          mv tpl_tmp/templates/* "$TPL_DIR/"
+          ls "$TPL_DIR" | grep -i web
+
+      - name: Import project resources
+        working-directory: blox-strike
+        run: ../godot-bin --headless --import || true
+
+      - name: Export Web build
+        working-directory: blox-strike
+        run: |
+          mkdir -p build/web
+          ../godot-bin --headless --export-release "Web" build/web/index.html
+          ls -la build/web
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: blox-strike/build/web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
