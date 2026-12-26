@@ -82,17 +82,19 @@ jobs:
           ../godot-bin --headless --verbose --export-pack "Android" build/update.pck > pack.log 2>&1
           echo "::notice title=exit::pack exit code: $?"
           set -e
-          # Surface the engine's own messages as annotations (raw logs are not downloadable).
+          # GitHub shows at most ~10 annotations per step, so pack each log into one
+          # annotation: the error lines first, then the tail of the log.
           for f in export.log pack.log; do
-            echo "::notice title=$f::lines=$(wc -l < $f)"
-            sed -E 's/\x1b\[[0-9;]*m//g' "$f" | grep -vE "first_scan|^\s*$|DONE" | tail -40 \
-              | sed -E "s/^(.*)$/::notice title=${f}::\1/" || true
+            clean=$(sed -E 's/\x1b\[[0-9;]*m//g' "$f")
+            errs=$(printf '%s\n' "$clean" | grep -iE "error|fail|cannot|invalid|not found|missing" | tr '\n' '|' | tail -c 900)
+            tail=$(printf '%s\n' "$clean" | grep -vE "first_scan|^\s*$|DONE" | tail -n 25 | tr '\n' '|' | tail -c 900)
+            echo "::notice title=${f} errors::${errs:-none}"
+            echo "::notice title=${f} tail::${tail:-empty}"
           done
           ls -la build || true
-          ls -la ~/.config/godot || true
-          echo "::notice title=env::java=$(java -version 2>&1 | head -1) sdk=$ANDROID_HOME keystore=$(ls -la $HOME/debug.keystore 2>&1 | tr -s ' ')"
-          ../godot-bin --headless --export-debug "Android" build/probe.apk > probe.log 2>&1; echo "::notice title=probe::exit=$?"
-          sed -E 's/\x1b\[[0-9;]*m//g' probe.log | tail -5 | sed -E 's/^(.*)$/::notice title=probe::\1/' || true
+          echo "::notice title=env::java=$(java -version 2>&1 | head -1 | tr -d '\n') sdk=${ANDROID_HOME:-unset} keystore=$(test -f $HOME/debug.keystore && echo yes || echo no)"
+          echo "::notice title=templates::$(ls "$HOME/.local/share/godot/export_templates/4.8.stable" 2>/dev/null | tr '\n' ' ')"
+
 
       - name: Check artifacts
         working-directory: blox-strike
