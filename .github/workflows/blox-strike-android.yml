@@ -76,11 +76,18 @@ jobs:
         working-directory: blox-strike
         run: |
           mkdir -p build
-          ../godot-bin --headless --export-debug "Android" build/blox-strike.apk > export.log 2>&1 || true
-          ../godot-bin --headless --export-pack "Android" build/update.pck > pack.log 2>&1 || true
+          set +e
+          ../godot-bin --headless --verbose --export-debug "Android" build/blox-strike.apk > export.log 2>&1
+          echo "export exit code: $?"
+          ../godot-bin --headless --verbose --export-pack "Android" build/update.pck > pack.log 2>&1
+          echo "pack exit code: $?"
+          set -e
           # Surface the engine's own messages as annotations (raw logs are not downloadable).
-          grep -vE "^\s*$" export.log | tail -60 | sed -E 's/^(.*)$/::notice title=export-log::\1/' || true
-          grep -vE "^\s*$" pack.log | tail -30 | sed -E 's/^(.*)$/::notice title=pack-log::\1/' || true
+          for f in export.log pack.log; do
+            echo "::notice title=$f::lines=$(wc -l < $f)"
+            sed -E 's/\x1b\[[0-9;]*m//g' "$f" | grep -vE "first_scan|^\s*$|DONE" | tail -40 \
+              | sed -E "s/^(.*)$/::notice title=${f}::\1/" || true
+          done
           ls -la build || true
 
       - name: Check artifacts
