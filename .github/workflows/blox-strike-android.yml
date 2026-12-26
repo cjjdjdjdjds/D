@@ -33,15 +33,15 @@ jobs:
           "$SDKMANAGER" --sdk_root="$SDK" "platform-tools" "build-tools;35.0.0" "platforms;android-35"
 
       - name: Build ApkInstaller plugin (AAR)
-        working-directory: blox-strike/addons/apk_installer/plugin
+        working-directory: blox-strike/android/plugin_src/apk_installer
         run: |
           set -euo pipefail
           # Gradle 8.10 runs the Android library build (AGP 8.7) for the plugin.
           curl -fsSL -o gradle.zip https://services.gradle.org/distributions/gradle-8.10.2-bin.zip
           unzip -q gradle.zip -d "$HOME/gradle"
           "$HOME/gradle/gradle-8.10.2/bin/gradle" --no-daemon -q assembleRelease
-          cp build/outputs/aar/*-release.aar ../apk_installer.aar
-          ls -la ../apk_installer.aar
+          cp build/outputs/aar/*-release.aar ../../plugins/apk_installer.aar
+          ls -la ../../plugins/apk_installer.aar
 
       - name: Install Godot ${{ env.GODOT_VERSION }} and export templates
         run: |

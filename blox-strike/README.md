@@ -68,7 +68,7 @@ GL Compatibility). Сейчас это тестовый полигон с дву
 один раз. Данные игры сохраняются.
 
 Для этого нужны:
-- плагин `addons/apk_installer` (Java, собирается в AAR в CI, подключён в
+- плагин `android/plugins` (`.gdap` и AAR) и `android/plugin_src/apk_installer` (исходники) (Java, собирается в AAR в CI, подключён в
   `export_presets.cfg` как `plugins/ApkInstaller=true`). Он открывает установщик
   через FileProvider и имеет разрешение `REQUEST_INSTALL_PACKAGES`;
 - **один и тот же ключ подписи** во всех сборках. Android не обновит APK,
