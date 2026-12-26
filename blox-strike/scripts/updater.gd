@@ -20,8 +20,10 @@ const BANNER_SIZE := Vector2(400, 56)
 var base_build := 0
 var remote_build := 0
 
-var _state := "idle"  # idle | available | downloading | installing | error | manual
+var _state := "idle"  # idle | available | downloading | installing | error
 var _progress := 0.0
+var _error_text := "Не удалось скачать. Нажмите, чтобы повторить"
+var _have_apk := false
 var _apk_url := ""
 var _apk_sha := ""
 var _api: HTTPRequest
@@ -55,7 +57,7 @@ func _process(_delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if _panel == null or (_state != "available" and _state != "error" and _state != "manual"):
+	if _panel == null or (_state != "available" and _state != "error"):
 		return
 	var pos := Vector2.INF
 	if event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed:
@@ -67,8 +69,8 @@ func _input(event: InputEvent) -> void:
 	if pos == Vector2.INF or not _banner_rect().has_point(pos):
 		return
 	get_viewport().set_input_as_handled()
-	if _state == "manual":
-		OS.shell_open(_apk_url)
+	if _state == "error" and _have_apk:
+		_install()
 	else:
 		_start_download()
 
@@ -112,23 +114,31 @@ func _on_download_completed(result: int, code: int, _headers: PackedStringArray,
 		return
 	if _apk_sha != "" and FileAccess.get_sha256(TMP_PATH) != _apk_sha:
 		DirAccess.remove_absolute(TMP_PATH)
+		_error_text = "Не удалось скачать. Нажмите, чтобы повторить"
 		_set_state("error")
 		return
 	if FileAccess.file_exists(APK_PATH):
 		DirAccess.remove_absolute(APK_PATH)
 	DirAccess.rename_absolute(TMP_PATH, APK_PATH)
+	_have_apk = true
 	_install()
 
 
 func _install() -> void:
 	var path := ProjectSettings.globalize_path(APK_PATH)
-	if Engine.has_singleton("ApkInstaller"):
-		var ok: bool = Engine.get_singleton("ApkInstaller").installApk(path)
-		_set_state("installing" if ok else "error")
+	var installer: Object = Engine.get_singleton("ApkInstaller") if Engine.has_singleton("ApkInstaller") else null
+	if installer == null:
+		# Never fall back to the browser: that only drops the APK into Downloads.
+		print("[updater] ApkInstaller plugin missing. Singletons: ", Engine.get_singleton_list())
+		_error_text = "Ошибка: в этой сборке нет установщика. Сообщите разработчику"
+		_set_state("error")
+		return
+	var ok: bool = installer.installApk(path)
+	if ok:
+		_set_state("installing")
 	else:
-		# Plugin not in this build: let the browser / download manager install it.
-		OS.shell_open(_apk_url)
-		_set_state("manual")
+		_error_text = "Не удалось открыть установщик. Нажмите, чтобы повторить"
+		_set_state("error")
 
 
 func _set_state(s: String) -> void:
@@ -173,9 +183,7 @@ func _banner_text() -> String:
 		"installing":
 			return "Подтвердите установку на экране"
 		"error":
-			return "Не удалось скачать. Нажмите, чтобы повторить"
-		"manual":
-			return "Установите APK из загрузок (нажмите)"
+			return _error_text
 	return ""
 
 
