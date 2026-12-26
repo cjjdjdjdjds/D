@@ -1,22 +1,33 @@
 extends CharacterBody3D
-## Minimal FPS controller for the test range.
+## FPS controller for the test range.
 ##
 ## Desktop: WASD — move, mouse — look, Space — jump, Shift — sprint,
-##          LMB — attack, R — reload, F — inspect, 1/2 — switch weapon,
+##          LMB — fire (AK, hold for automatic) / slash (knife),
+##          Q — melee bash, R — reload, F — inspect, 1/2 — switch weapon,
 ##          Esc — release the mouse (click again to capture).
-## Mobile:  on-screen joystick (move), drag on the right side (look),
-##          buttons for fire / jump / reload / inspect / switch.
+## Mobile:  joystick (move), drag on the right half (look), buttons for
+##          fire (hold), melee, jump, reload, inspect and switch.
 
 const SPEED := 5.0
 const SPRINT_SPEED := 8.0
 const JUMP_VELOCITY := 4.5
 const GRAVITY := 12.0
 const MOUSE_SENS := 0.0022
+const MAX_LOOK_PER_FRAME := 60.0
+const MAG_SIZE := 30
+const RELOAD_TIME := 2.4
+const FIRE_INTERVAL := 0.1
+const FIRE_RANGE := 120.0
+const MELEE_RANGE := 1.8
 
 var _current: int = 0
 var _is_mobile := false
 var _started := false
 var _touch: MobileControls
+var _ammo := MAG_SIZE
+var _reload_left := 0.0
+var _fire_cooldown := 0.0
+var _hud_label: Label
 
 @onready var camera: Camera3D = $Camera3D
 @onready var weapons: Array[WeaponAnimator] = [
@@ -34,7 +45,24 @@ func _ready() -> void:
 	layer.add_child(menu)
 	menu.mode_chosen.connect(_on_mode_chosen)
 	menu.setup(DeviceInfo.is_mobile())
+	_build_hud()
 	_select(0)
+
+
+func _build_hud() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 5
+	add_child(layer)
+	_hud_label = Label.new()
+	_hud_label.anchor_left = 1.0
+	_hud_label.anchor_right = 1.0
+	_hud_label.offset_left = -340.0
+	_hud_label.offset_right = -16.0
+	_hud_label.offset_top = 12.0
+	_hud_label.offset_bottom = 52.0
+	_hud_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_hud_label.add_theme_font_size_override("font_size", 22)
+	layer.add_child(_hud_label)
 
 
 func _on_mode_chosen(mobile: bool) -> void:
@@ -55,8 +83,9 @@ func _setup_touch_controls() -> void:
 	add_child(layer)
 	_touch = MobileControls.new()
 	layer.add_child(_touch)
-	_touch.attack_pressed.connect(func() -> void: _weapon().play_attack())
-	_touch.reload_pressed.connect(func() -> void: _weapon().play_reload())
+	_touch.attack_pressed.connect(_on_attack_tapped)
+	_touch.melee_pressed.connect(_melee)
+	_touch.reload_pressed.connect(_start_reload)
 	_touch.inspect_pressed.connect(func() -> void: _weapon().play_inspect())
 	_touch.switch_pressed.connect(func() -> void: _select((_current + 1) % weapons.size()))
 
@@ -73,16 +102,18 @@ func _unhandled_input(event: InputEvent) -> void:
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
 			if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-			else:
-				_weapon().play_attack()
+			elif _current == 1:
+				_melee()  # knife: one slash per click; the AK fires while held
 	elif event is InputEventKey:
 		var k := event as InputEventKey
 		if k.pressed and not k.echo:
 			match k.keycode:
 				KEY_R:
-					_weapon().play_reload()
+					_start_reload()
 				KEY_F:
 					_weapon().play_inspect()
+				KEY_Q:
+					_melee()
 				KEY_1:
 					_select(0)
 				KEY_2:
@@ -94,10 +125,24 @@ func _unhandled_input(event: InputEvent) -> void:
 func _physics_process(delta: float) -> void:
 	if not _started:
 		return
+	_fire_cooldown = maxf(_fire_cooldown - delta, 0.0)
+	if _reload_left > 0.0:
+		_reload_left -= delta
+		if _reload_left <= 0.0:
+			_ammo = MAG_SIZE
+			_update_hud()
+
+	var holding := false
 	if _is_mobile and _touch:
-		var look := _touch.consume_look_delta()
+		var look := _touch.consume_look_delta().limit_length(MAX_LOOK_PER_FRAME)
 		rotate_y(-look.x * MobileControls.LOOK_SENS)
 		camera.rotation.x = clampf(camera.rotation.x - look.y * MobileControls.LOOK_SENS, -1.45, 1.45)
+		holding = _touch.attack_held
+	else:
+		var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+		holding = captured and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	if holding and _current == 0:
+		_fire_ak()
 
 	var jumping := Input.is_physical_key_pressed(KEY_SPACE) or (_touch != null and _touch.jump_held)
 	if not is_on_floor():
@@ -130,6 +175,95 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 
 
+# --- combat -------------------------------------------------------------
+
+func _on_attack_tapped() -> void:
+	# A tap on the knife slashes; the AK fires from the held state in _physics_process.
+	if _current == 1:
+		_melee()
+
+
+func _fire_ak() -> void:
+	if _reload_left > 0.0 or _fire_cooldown > 0.0:
+		return
+	if _ammo <= 0:
+		_start_reload()
+		return
+	_ammo -= 1
+	_fire_cooldown = FIRE_INTERVAL
+	_weapon().play_fire()
+	_shoot(FIRE_RANGE, true)
+	_update_hud()
+
+
+func _melee() -> void:
+	_weapon().play_attack()
+	_shoot(MELEE_RANGE, false)
+
+
+func _start_reload() -> void:
+	if _current != 0:
+		_weapon().play_reload()  # knife: flip trick
+		return
+	if _reload_left > 0.0 or _ammo >= MAG_SIZE:
+		return
+	_reload_left = RELOAD_TIME
+	_weapon().play_reload()
+	_update_hud()
+
+
+## Ray from the screen centre. Shows a tracer for shots, and a hit marker on impact.
+func _shoot(max_dist: float, show_tracer: bool) -> void:
+	var cam_basis := camera.global_transform.basis
+	var forward := -cam_basis.z
+	var from := camera.global_position
+	var to := from + forward * max_dist
+	var query := PhysicsRayQueryParameters3D.create(from, to)
+	query.exclude = [get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	var end := to
+	if not hit.is_empty():
+		end = hit["position"] as Vector3
+		_spawn_hit_marker(end)
+	if show_tracer:
+		var muzzle := from + forward * 0.45 + cam_basis.x * 0.22 - cam_basis.y * 0.18
+		_spawn_tracer(muzzle, end)
+
+
+func _spawn_hit_marker(pos: Vector3) -> void:
+	var mi := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.05
+	sphere.height = 0.1
+	mi.mesh = sphere
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(1.0, 0.7, 0.2)
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.6, 0.1)
+	mi.material_override = mat
+	get_tree().current_scene.add_child(mi)
+	mi.global_position = pos
+	get_tree().create_timer(0.4).timeout.connect(mi.queue_free)
+
+
+func _spawn_tracer(a: Vector3, b: Vector3) -> void:
+	var mi := MeshInstance3D.new()
+	var im := ImmediateMesh.new()
+	im.surface_begin(Mesh.PRIMITIVE_LINES)
+	im.surface_add_vertex(a)
+	im.surface_add_vertex(b)
+	im.surface_end()
+	mi.mesh = im
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(1.0, 0.92, 0.5)
+	mi.material_override = mat
+	get_tree().current_scene.add_child(mi)
+	get_tree().create_timer(0.06).timeout.connect(mi.queue_free)
+
+
+# --- helpers ------------------------------------------------------------
+
 func _weapon() -> WeaponAnimator:
 	return weapons[_current]
 
@@ -138,3 +272,15 @@ func _select(i: int) -> void:
 	_current = i
 	for j in weapons.size():
 		weapons[j].visible = j == i
+	weapons[i].play_draw()
+	_update_hud()
+
+
+func _update_hud() -> void:
+	if _hud_label == null:
+		return
+	if _current == 0:
+		var status := "  перезарядка..." if _reload_left > 0.0 else ""
+		_hud_label.text = "AK-47   %d / %d%s" % [_ammo, MAG_SIZE, status]
+	else:
+		_hud_label.text = "Нож"
