@@ -10,6 +10,8 @@ static var _data: Dictionary = {}
 static var _loaded := false
 ## Called after each local change; the server client uses it to upload the profile.
 static var on_change := Callable()
+## Called with the item id after a local purchase; signed-in players buy on the server.
+static var on_purchase := Callable()
 
 
 static func _ensure() -> void:
@@ -114,7 +116,17 @@ static func buy(id: String) -> bool:
 	_data["owned"] = owned
 	_data["gold"] = gold - price
 	save()
+	if on_purchase.is_valid():
+		on_purchase.call(id)
 	return true
+
+
+## Gold and owned items as the server reports them (purchases, match rewards).
+static func apply_wallet(gold: int, owned: Array) -> void:
+	_ensure()
+	_data["gold"] = gold
+	_data["owned"] = owned
+	_write()
 
 
 static func add_gold(amount: int) -> void:

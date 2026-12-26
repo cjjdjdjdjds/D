@@ -10,6 +10,10 @@ const SIDEBAR_W := 230.0
 
 var _panel: VBoxContainer
 var _current := 0
+var _queued := false
+var _queue_msg := ""
+var _queue_label: Label
+var _queue_button: Button
 
 
 func _ready() -> void:
@@ -55,6 +59,7 @@ func _ready() -> void:
 	_panel.add_theme_constant_override("separation", 12)
 	scroll.add_child(_panel)
 	_open(0)
+	Net.event.connect(_on_net_event)
 	TouchUI.attach(self)
 
 
@@ -83,12 +88,13 @@ func _header(text: String) -> void:
 	_panel.add_child(gold)
 
 
-func _text(text: String, size := 18) -> void:
+func _text(text: String, size := 18) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", size)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_panel.add_child(l)
+	return l
 
 
 func _button(text: String, enabled := true) -> Button:
@@ -102,10 +108,41 @@ func _button(text: String, enabled := true) -> Button:
 
 
 func _section_play() -> void:
-	_text("Командный бой 2 на 2. Карта: склад (увеличенная).")
-	_text("Онлайн-комнаты подключатся вместе с сервером. Пока игра идёт против ботов.", 15)
-	var b := _button("В бой")
+	_text("Команда 2 на 2 онлайн. Карта: склад (увеличенная). Голда за убийства и победы.")
+	if Net.logged_in_as == "":
+		_text("Чтобы играть онлайн, войдите в аккаунт.", 15)
+		_button("Искать игру 2 на 2", false)
+	else:
+		_queue_button = _button("Выйти из очереди" if _queued else "Искать игру 2 на 2")
+		_queue_button.pressed.connect(_on_queue_pressed)
+		_queue_label = _text("В очереди..." if _queued else _queue_msg, 16)
+	_text("Тренировка: полигон с ящиками, без онлайна.", 15)
+	var b := _button("Тренировка")
 	b.pressed.connect(_on_play_pressed)
+
+
+func _on_queue_pressed() -> void:
+	if _queued:
+		_queued = false
+		Net.request({"type": "leave_queue"}, _on_queue_reply)
+	else:
+		_queued = true
+		_queue_msg = ""
+		Net.request({"type": "queue"}, _on_queue_reply)
+	_open(_current)
+
+
+func _on_queue_reply(reply: Dictionary) -> void:
+	if reply.get("type") == "error":
+		_queued = false
+		_queue_msg = str(reply.get("message", "Не удалось начать поиск."))
+		if _current == 0:
+			_open(0)
+
+
+func _on_net_event(msg: Dictionary) -> void:
+	if msg.get("type") == "queued" and _queued and is_instance_valid(_queue_label):
+		_queue_label.text = "В очереди: %d из %d" % [int(msg.get("count", 0)), int(msg.get("need", 4))]
 
 
 func _on_play_pressed() -> void:

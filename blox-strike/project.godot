@@ -37,3 +37,4 @@ environment/defaults/default_clear_color=Color(0.1, 0.12, 0.16, 1)
 [autoload]
 
 Updater="*res://scripts/updater.gd"
+Net="*res://scripts/net/server_client.gd"
