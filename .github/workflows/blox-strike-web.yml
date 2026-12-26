@@ -45,7 +45,17 @@ jobs:
         working-directory: blox-strike
         run: |
           mkdir -p build/web
-          ../godot-bin --headless --export-release "Web" build/web/index.html
+          set +e
+          ../godot-bin --headless --verbose --export-release "Web" build/web/index.html > export.log 2>&1
+          code=$?
+          set -e
+          echo "::notice title=export exit::$code"
+          # One annotation with the error lines, one with the tail (GitHub caps annotations).
+          errs=$(sed -E 's/\x1b\[[0-9;]*m//g' export.log | grep -iE "error|fail|abort|fatal|assert|cannot|not found" | tail -n 40 | tr '\n' '|' | tail -c 1200)
+          tail=$(sed -E 's/\x1b\[[0-9;]*m//g' export.log | tail -n 25 | tr '\n' '|' | tail -c 1200)
+          echo "::notice title=export errors::${errs:-none}"
+          echo "::notice title=export tail::${tail:-empty}"
+          test "$code" = 0
           ls -la build/web
 
       - uses: actions/upload-pages-artifact@v3
