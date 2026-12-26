@@ -1,10 +1,15 @@
 class_name TouchUI
 extends Node
-## Touch support for menu screens. The project turns touch-to-mouse emulation off so the
-## game controls can read raw touches, which means Buttons and LineEdits never get a tap.
-## This node sends a tap to the Button or LineEdit under the finger.
+## Tap support for menu screens. The project turns touch-to-mouse emulation off so the
+## game controls can read raw touches; on phones the browser may send the tap as a touch
+## or only as a mouse click. This node accepts both and sends the tap to the Button or
+## LineEdit under the finger. The event is marked handled, so Godot's GUI does not
+## fire the same button a second time.
+
+const MOUSE_AFTER_TOUCH_MS := 600
 
 var _root: Control
+var _last_touch_ms := -100000
 
 
 static func attach(root: Control) -> void:
@@ -14,12 +19,27 @@ static func attach(root: Control) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not (event is InputEventScreenTouch):
+	var pos := Vector2.ZERO
+	if event is InputEventScreenTouch:
+		var touch := event as InputEventScreenTouch
+		if not touch.pressed:
+			return
+		_last_touch_ms = Time.get_ticks_msec()
+		pos = touch.position
+	elif event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if not mb.pressed or mb.button_index != MOUSE_BUTTON_LEFT:
+			return
+		# Browsers send a mouse click after a touch; that one is already handled
+		if Time.get_ticks_msec() - _last_touch_ms < MOUSE_AFTER_TOUCH_MS:
+			get_viewport().set_input_as_handled()
+			return
+		pos = mb.position
+	else:
 		return
-	var touch := event as InputEventScreenTouch
-	if not touch.pressed or not is_instance_valid(_root) or not _root.is_visible_in_tree():
+	if not is_instance_valid(_root) or not _root.is_visible_in_tree():
 		return
-	var target := _find(_root, touch.position)
+	var target := _find(_root, pos)
 	if target == null:
 		return
 	get_viewport().set_input_as_handled()
