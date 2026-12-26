@@ -15,6 +15,7 @@ const MOUSE_SENS := 0.0022
 
 var _current: int = 0
 var _is_mobile := false
+var _started := false
 var _touch: MobileControls
 
 @onready var camera: Camera3D = $Camera3D
@@ -25,14 +26,26 @@ var _touch: MobileControls
 
 
 func _ready() -> void:
-	_is_mobile = DeviceInfo.is_mobile()
+	# Start screen: the player chooses PC or Mobile. Movement and input wait for it.
+	var layer := CanvasLayer.new()
+	layer.layer = 20
+	add_child(layer)
+	var menu := ModeSelect.new()
+	layer.add_child(menu)
+	menu.mode_chosen.connect(_on_mode_chosen)
+	menu.setup(DeviceInfo.is_mobile())
+	_select(0)
+
+
+func _on_mode_chosen(mobile: bool) -> void:
+	_is_mobile = mobile
+	_started = true
 	if _is_mobile:
-		print("Device: mobile — touch controls enabled")
+		print("Controls: mobile (touch)")
 		_setup_touch_controls()
 	else:
-		print("Device: desktop — keyboard and mouse")
+		print("Controls: PC (keyboard + mouse)")
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	_select(0)
 
 
 func _setup_touch_controls() -> void:
@@ -49,7 +62,7 @@ func _setup_touch_controls() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _is_mobile:
+	if not _started or _is_mobile:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var mm := event as InputEventMouseMotion
@@ -79,6 +92,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if not _started:
+		return
 	if _is_mobile and _touch:
 		var look := _touch.consume_look_delta()
 		rotate_y(-look.x * MobileControls.LOOK_SENS)
