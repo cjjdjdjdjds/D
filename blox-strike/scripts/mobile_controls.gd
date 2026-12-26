@@ -14,8 +14,9 @@ signal switch_pressed
 
 const LOOK_SENS := 0.006
 const JOY_RADIUS := 95.0
-const JOY_CENTER_OFFSET := Vector2(150, 150)
-const JOY_ZONE_MAX_X := 0.45
+const JOY_HINT_OFFSET := Vector2(150, 150)
+const JOY_ZONE_MAX_X := 0.5
+const JOY_ZONE_MIN_Y := 0.3
 
 ## name, offset from bottom-right corner, radius, colour
 const BUTTONS := [
@@ -50,6 +51,7 @@ var _joy_touch := -1
 var _look_touch := -1
 var _button_touches: Dictionary = {}  # touch index -> button id
 var _knob := Vector2.ZERO
+var _joy_origin := Vector2.ZERO
 var _touch_count := 0
 
 
@@ -66,11 +68,6 @@ func consume_look_delta() -> Vector2:
 	return d
 
 
-func _joy_center() -> Vector2:
-	var s := size
-	return Vector2(JOY_CENTER_OFFSET.x, s.y - JOY_CENTER_OFFSET.y)
-
-
 func _button_at(p: Vector2) -> String:
 	var s := size
 	for b in BUTTONS:
@@ -83,20 +80,25 @@ func _button_at(p: Vector2) -> String:
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
-		if t.pressed:
+		if t.pressed and not t.canceled:
 			_touch_count += 1
 			_on_press(t.index, t.position)
 		else:
+			# Lifted or cancelled (e.g. the browser took the gesture): both end the touch.
 			_touch_count = maxi(_touch_count - 1, 0)
 			_on_release(t.index)
 	elif event is InputEventScreenDrag:
 		var d := event as InputEventScreenDrag
 		if d.index == _joy_touch:
-			_knob = (d.position - _joy_center()).limit_length(JOY_RADIUS)
-			move_vector = _knob / JOY_RADIUS
+			_update_stick(d.position)
 		elif d.index == _look_touch:
 			_look_delta += d.relative
 	queue_redraw()
+
+
+func _update_stick(pos: Vector2) -> void:
+	_knob = (pos - _joy_origin).limit_length(JOY_RADIUS)
+	move_vector = _knob / JOY_RADIUS
 
 
 func _on_press(index: int, pos: Vector2) -> void:
@@ -115,10 +117,12 @@ func _on_press(index: int, pos: Vector2) -> void:
 			"jump":
 				jump_held = true
 		return
-	if _joy_touch == -1 and pos.x < size.x * JOY_ZONE_MAX_X:
+	# Floating stick: it appears under the finger, anywhere in the lower-left zone.
+	if _joy_touch == -1 and pos.x < size.x * JOY_ZONE_MAX_X and pos.y > size.y * JOY_ZONE_MIN_Y:
 		_joy_touch = index
-		_knob = (pos - _joy_center()).limit_length(JOY_RADIUS)
-		move_vector = _knob / JOY_RADIUS
+		_joy_origin = pos
+		_knob = Vector2.ZERO
+		move_vector = Vector2.ZERO
 		return
 	if _look_touch == -1:
 		_look_touch = index
@@ -137,17 +141,33 @@ func _on_release(index: int) -> void:
 		_look_touch = -1
 
 
+func _notification(what: int) -> void:
+	# Never keep movement or look stuck when the game loses focus.
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_joy_touch = -1
+		_look_touch = -1
+		_knob = Vector2.ZERO
+		move_vector = Vector2.ZERO
+		_button_touches.clear()
+		jump_held = false
+
+
 func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	var s := size
 	draw_string(font, Vector2(16, 28),
 			"Мобильное управление · касаний: %d" % _touch_count,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 1, 0.7))
-	# Joystick base and knob.
-	var jc := _joy_center()
-	draw_circle(jc, JOY_RADIUS, Color(1, 1, 1, 0.12))
-	draw_arc(jc, JOY_RADIUS, 0.0, TAU, 48, Color(1, 1, 1, 0.35), 3.0)
-	draw_circle(jc + _knob, 38.0, Color(1, 1, 1, 0.35))
+	# Joystick: a faint hint ring where to touch, and the live stick while held.
+	if _joy_touch == -1:
+		var hint := Vector2(JOY_HINT_OFFSET.x, s.y - JOY_HINT_OFFSET.y)
+		draw_arc(hint, JOY_RADIUS, 0.0, TAU, 48, Color(1, 1, 1, 0.25), 2.0)
+		draw_string(font, hint + Vector2(-JOY_RADIUS, JOY_RADIUS + 22), "ДВИЖЕНИЕ",
+				HORIZONTAL_ALIGNMENT_CENTER, JOY_RADIUS * 2.0, 14, Color(1, 1, 1, 0.5))
+	else:
+		draw_circle(_joy_origin, JOY_RADIUS, Color(1, 1, 1, 0.12))
+		draw_arc(_joy_origin, JOY_RADIUS, 0.0, TAU, 48, Color(1, 1, 1, 0.35), 3.0)
+		draw_circle(_joy_origin + _knob, 38.0, Color(1, 1, 1, 0.35))
 	# Buttons.
 	for b in BUTTONS:
 		var c: Vector2 = s + (b["pos"] as Vector2)
