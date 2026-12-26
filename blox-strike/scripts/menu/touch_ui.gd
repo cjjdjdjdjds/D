@@ -24,20 +24,24 @@ static func _ensure() -> void:
 		return
 	var layer := CanvasLayer.new()
 	layer.layer = 100
+	var panel := PanelContainer.new()
+	panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	panel.offset_top = 0.0
+	panel.offset_bottom = 150.0
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0, 0, 0, 0.8)
+	panel.add_theme_stylebox_override("panel", bg)
+	layer.add_child(panel)
 	_label = Label.new()
-	_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_label.offset_top = -130.0
-	_label.offset_bottom = -4.0
-	_label.offset_left = 8.0
-	_label.offset_right = -8.0
-	_label.add_theme_font_size_override("font_size", 14)
+	_label.add_theme_font_size_override("font_size", 18)
 	_label.add_theme_color_override("font_color", Color(1, 1, 0.4))
 	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_child(_label)
+	panel.add_child(_label)
 	layer.add_child(TouchUI.new())
 	var tree := Engine.get_main_loop() as SceneTree
 	tree.root.add_child.call_deferred(layer)
-	log("журнал: готов, платформа %s" % OS.get_name())
+	log("журнал v3 (наверху)")
 
 
 func _input(event: InputEvent) -> void:
