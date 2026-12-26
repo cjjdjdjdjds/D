@@ -64,6 +64,7 @@ func _ready() -> void:
 
 
 func _open(index: int) -> void:
+	TouchUI.log("раздел: " + SECTIONS[index])
 	_current = index
 	for child in _panel.get_children():
 		child.queue_free()

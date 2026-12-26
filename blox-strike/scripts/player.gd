@@ -94,11 +94,13 @@ func _build_loadout() -> void:
 
 
 func _on_login_finished(login: Control) -> void:
+	TouchUI.log("вход пройден, открываю меню")
 	login.queue_free()
 	_show_main_menu()
 
 
 func _show_main_menu() -> void:
+	TouchUI.log("показываю главное меню")
 	var main_menu := MainMenu.new()
 	_menu_layer.add_child(main_menu)
 	main_menu.play_requested.connect(_on_play_requested.bind(main_menu))
@@ -162,6 +164,7 @@ func _ignore_reply(_reply: Dictionary) -> void:
 
 
 func _show_mode_select() -> void:
+	TouchUI.log("показываю выбор ПК/телефон")
 	var menu := ModeSelect.new()
 	_menu_layer.add_child(menu)
 	menu.mode_chosen.connect(_on_mode_chosen)
