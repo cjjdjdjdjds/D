@@ -586,6 +586,141 @@ def build_knife(steel_png, polymer_png, metal_png):
 
 
 # --------------------------------------------------------------------------
+# Extra weapons: USP-S, Desert Eagle, M4A1, AWP, M9 Bayonet.
+# Each gun is a list of parts: (name, kind, args, material, colour).
+#   kind "box":  args = (size, center)
+#   kind "cyl":  args = (radius, length, center[, rot])   axis Z, optional rot (x,y,z)
+#   kind "ext":  args = (profile, thickness, center_x)   side profile in Y/Z
+# Barrel/muzzle point along -Z, grip hangs along -Y, like the AK model.
+# --------------------------------------------------------------------------
+
+def _build_firearm(name, spec, wood_png, metal_png, steel_png, polymer_png=None):
+    b = GLBBuilder()
+    mats = {
+        "wood": b.add_material("Wood", b.add_texture(wood_png), metallic=0.0, roughness=0.75),
+        "metal": b.add_material("MetalDark", b.add_texture(metal_png), metallic=0.65, roughness=0.5),
+        "steel": b.add_material("Steel", b.add_texture(steel_png), metallic=0.85, roughness=0.35),
+    }
+    if polymer_png is not None:
+        mats["polymer"] = b.add_material("Polymer", b.add_texture(polymer_png),
+                                         metallic=0.0, roughness=0.85)
+    preview = []
+    children = []
+    for part_name, kind, args, mat_key, colour in spec:
+        if kind == "box":
+            geom = make_box(args[0], args[1])
+        elif kind == "cyl":
+            geom = make_cylinder(args[0], args[1], args[2], seg=14)
+            if len(args) > 3:
+                geom = transform_geom(geom, rot=args[3])
+        elif kind == "ext":
+            geom = make_extrude(args[0], args[1], args[2] if len(args) > 2 else 0.0)
+        else:
+            raise ValueError(kind)
+        mesh = b.add_mesh(geom, mats[mat_key])
+        children.append(b.add_node(part_name, mesh))
+        preview.append((geom, colour))
+    root = b.add_node(name, None, children)
+    gltf, blob = b.build(root)
+    return gltf, blob, preview
+
+
+def build_usp(wood_png, metal_png, steel_png, polymer_png):
+    spec = [
+        ("Slide", "box", ((0.03, 0.036, 0.20), (0, 0.035, -0.05)), "metal", COL_METAL),
+        ("Frame", "box", ((0.028, 0.035, 0.17), (0, 0.0, -0.03)), "polymer", COL_POLYMER),
+        ("Grip", "box", ((0.03, 0.10, 0.04), (0, -0.065, 0.045)), "polymer", COL_POLYMER),
+        ("Suppressor", "cyl", (0.0115, 0.10, (0, 0.035, -0.205)), "metal", COL_METAL),
+        ("FrontSight", "box", ((0.006, 0.01, 0.008), (0, 0.06, -0.14)), "metal", COL_METAL),
+        ("RearSight", "box", ((0.012, 0.008, 0.02), (0, 0.06, 0.0)), "metal", COL_METAL),
+        ("TriggerGuard", "box", ((0.008, 0.02, 0.05), (0, -0.02, 0.03)), "metal", COL_METAL),
+        ("Trigger", "box", ((0.006, 0.02, 0.008), (0, -0.02, 0.0)), "metal", COL_METAL),
+    ]
+    return _build_firearm("USP", spec, wood_png, metal_png, steel_png, polymer_png)
+
+
+def build_deagle(wood_png, metal_png, steel_png, polymer_png):
+    spec = [
+        ("Slide", "box", ((0.036, 0.05, 0.23), (0, 0.04, -0.05)), "steel", COL_STEEL),
+        ("Frame", "box", ((0.034, 0.04, 0.19), (0, 0.0, -0.04)), "metal", COL_METAL),
+        ("Grip", "box", ((0.04, 0.12, 0.05), (0, -0.075, 0.05)), "polymer", COL_POLYMER),
+        ("Barrel", "cyl", (0.0125, 0.10, (0, 0.04, -0.215)), "steel", COL_STEEL),
+        ("Ejector", "box", ((0.01, 0.012, 0.03), (0.02, 0.05, 0.0)), "metal", COL_METAL),
+        ("FrontSight", "box", ((0.008, 0.014, 0.01), (0, 0.072, -0.2)), "metal", COL_METAL),
+        ("RearSight", "box", ((0.02, 0.01, 0.024), (0, 0.072, 0.0)), "metal", COL_METAL),
+        ("TriggerGuard", "box", ((0.01, 0.024, 0.06), (0, -0.025, 0.04)), "metal", COL_METAL),
+    ]
+    return _build_firearm("DesertEagle", spec, wood_png, metal_png, steel_png, polymer_png)
+
+
+def build_m4(wood_png, metal_png, steel_png, polymer_png):
+    spec = [
+        ("Receiver", "box", ((0.045, 0.06, 0.30), (0, 0.0, 0.0)), "metal", COL_METAL),
+        ("CarryHandle", "box", ((0.02, 0.025, 0.16), (0, 0.05, -0.01)), "metal", COL_METAL),
+        ("Barrel", "cyl", (0.0085, 0.33, (0, 0.005, -0.15 - 0.165)), "metal", COL_METAL),
+        ("Handguard", "box", ((0.04, 0.045, 0.20), (0, 0.0, -0.22)), "polymer", COL_POLYMER),
+        ("FlashHider", "cyl", (0.0115, 0.03, (0, 0.005, -0.50 - 0.015)), "metal", COL_METAL),
+        ("Stock", "box", ((0.03, 0.07, 0.19), (0, -0.005, 0.25)), "polymer", COL_POLYMER),
+        ("Grip", "box", ((0.03, 0.10, 0.04), (0, -0.075, 0.08)), "polymer", COL_POLYMER),
+        ("Magazine", "box", ((0.03, 0.12, 0.04), (0, -0.10, -0.01)), "metal", COL_METAL),
+        ("TriggerGuard", "box", ((0.01, 0.022, 0.06), (0, -0.04, 0.06)), "metal", COL_METAL),
+        ("Selector", "box", ((0.006, 0.012, 0.05), (0.026, 0.0, 0.07)), "metal", COL_METAL),
+        ("Bolt", "box", ((0.022, 0.018, 0.10), (0, 0.04, 0.06)), "steel", COL_STEEL),
+    ]
+    return _build_firearm("M4A1", spec, wood_png, metal_png, steel_png, polymer_png)
+
+
+def build_awp(wood_png, metal_png, steel_png, polymer_png):
+    spec = [
+        ("Receiver", "box", ((0.05, 0.07, 0.36), (0, 0.0, 0.0)), "metal", COL_METAL),
+        ("Scope", "cyl", (0.025, 0.26, (0, 0.10, -0.02)), "metal", COL_METAL),
+        ("ScopeMountL", "box", ((0.012, 0.04, 0.04), (-0.02, 0.07, -0.02)), "metal", COL_METAL),
+        ("ScopeMountR", "box", ((0.012, 0.04, 0.04), (0.02, 0.07, -0.02)), "metal", COL_METAL),
+        ("Barrel", "cyl", (0.012, 0.60, (0, 0.01, -0.18 - 0.30)), "metal", COL_METAL),
+        ("Muzzle", "cyl", (0.016, 0.05, (0, 0.01, -0.80 - 0.025)), "metal", COL_METAL),
+        ("Stock", "ext", ([(0.18, 0.04), (0.44, 0.03), (0.47, -0.10), (0.20, -0.07)], 0.05), "wood",
+         COL_WOOD),
+        ("Grip", "box", ((0.035, 0.10, 0.045), (0, -0.075, 0.12)), "polymer", COL_POLYMER),
+        ("Magazine", "box", ((0.04, 0.07, 0.05), (0, -0.075, -0.03)), "metal", COL_METAL),
+        ("TriggerGuard", "box", ((0.012, 0.024, 0.07), (0, -0.045, 0.09)), "metal", COL_METAL),
+        ("Bolt", "cyl", (0.009, 0.10, (0.0, 0.04, 0.0)), "steel", COL_STEEL),
+        ("BoltKnob", "cyl", (0.012, 0.012, (0.04, 0.04, 0.04), (0, math.pi / 2, 0)), "steel", COL_STEEL),
+    ]
+    return _build_firearm("AWP", spec, wood_png, metal_png, steel_png, polymer_png)
+
+
+def build_m9(steel_png, polymer_png, metal_png):
+    b = GLBBuilder()
+    steel = b.add_material("BladeSteel", b.add_texture(steel_png), metallic=0.9, roughness=0.3)
+    polymer = b.add_material("Polymer", b.add_texture(polymer_png), metallic=0.0, roughness=0.85)
+    metal = b.add_material("MetalDark", b.add_texture(metal_png), metallic=0.6, roughness=0.5)
+    preview = []
+
+    def part(name, geom, mat, colour):
+        mesh = b.add_mesh(geom, mat)
+        node = b.add_node(name, mesh)
+        preview.append((geom, colour))
+        return node
+
+    children = []
+    # Longer clip-point blade with a sawback on the spine (M9 Bayonet)
+    blade_profile = [(0.0, 0.012), (-0.24, 0.012), (-0.33, -0.012),
+                     (-0.25, -0.03), (-0.10, -0.030), (0.0, -0.03)]
+    children.append(part("Blade", make_extrude(blade_profile, 0.005), steel, COL_STEEL))
+    children.append(part("Sawback", make_box((0.004, 0.004, 0.12), (0, 0.016, 0.0)),
+                         steel, COL_STEEL))
+    children.append(part("Guard", make_box((0.014, 0.06, 0.014), (0, -0.008, 0.006)),
+                         metal, COL_METAL))
+    children.append(part("Handle", make_box((0.03, 0.042, 0.115), (0, -0.008, 0.068)),
+                         polymer, COL_POLYMER))
+    children.append(part("Pommel", make_cylinder(0.015, 0.02, (0, -0.008, 0.132)),
+                         metal, COL_METAL))
+    root = b.add_node("M9", None, children)
+    gltf, blob = b.build(root)
+    return gltf, blob, preview
+
+
+# --------------------------------------------------------------------------
 # Preview renderer (flat-shaded, painter's algorithm; needs Pillow)
 # --------------------------------------------------------------------------
 
@@ -714,6 +849,29 @@ def main():
           % (os.path.getsize(knife_path) // 1024, tris, len(gltf["nodes"])))
     render_preview(preview, os.path.join(PREVIEWS_DIR, "knife.png"),
                    az=1.5708, el=0.2)
+
+    polymer_png_bytes = png_bytes(256, 256, polymer_texture())
+    guns = [
+        ("usp", build_usp, (0.0, 0.0), 0.8),
+        ("deagle", build_deagle, (0.0, 0.0), 0.8),
+        ("m4", build_m4, (0.0, 0.0), 0.8),
+        ("awp", build_awp, (0.0, 0.0), 0.8),
+    ]
+    for file_id, fn, _, _ in guns:
+        print("Building %s..." % file_id)
+        gltf, blob, preview = fn(wood_png, metal_png, steel_png, polymer_png_bytes)
+        out = os.path.join(MODELS_DIR, file_id + ".glb")
+        write_glb(out, gltf, blob)
+        tris = sum(len(g["idx"]) // 3 for g, _ in preview)
+        print("  models/%s.glb (%d KB, %d triangles)" % (file_id, os.path.getsize(out) // 1024, tris))
+        render_preview(preview, os.path.join(PREVIEWS_DIR, file_id + ".png"))
+
+    print("Building M9 Bayonet...")
+    gltf, blob, preview = build_m9(steel_png, polymer_png_bytes, metal_png)
+    m9_path = os.path.join(MODELS_DIR, "m9.glb")
+    write_glb(m9_path, gltf, blob)
+    print("  models/m9.glb (%d KB)" % (os.path.getsize(m9_path) // 1024))
+    render_preview(preview, os.path.join(PREVIEWS_DIR, "m9.png"), az=1.5708, el=0.2)
 
     print("Done.")
 
