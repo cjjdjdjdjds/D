@@ -18,6 +18,8 @@ const FIRE_RANGE := 120.0
 const MELEE_RANGE := 1.8
 
 var weapons: Array[WeaponAnimator] = []
+var hp := 100
+var dead := false
 var _current: int = 0
 var _is_mobile := false
 var _started := false
@@ -30,27 +32,35 @@ var _slot_index: Dictionary = {}
 var _reload_left := 0.0
 var _fire_cooldown := 0.0
 var _hud_label: Label
+var _frozen := false
 
 @onready var camera: Camera3D = $Camera3D
 @onready var _viewmodel: Node3D = $Camera3D/Viewmodel
 
 
 func _ready() -> void:
+	add_to_group("player")
+	Net.event.connect(_on_net_event)
 	# Start screen: the player chooses PC or Mobile. Movement and input wait for it.
 	var layer := CanvasLayer.new()
 	layer.layer = 20
 	add_child(layer)
-	# Sign-in first, then the main menu (Играть / Профиль / Инвентарь / Магазин / Настройки).
 	_menu_layer = layer
-	var server := ServerClient.new()
-	add_child(server)
-	var login := LoginScreen.new()
-	login.setup(server)
-	layer.add_child(login)
-	login.finished.connect(_on_login_finished.bind(login))
 	_build_hud()
 	_build_loadout()
 	_select_slot("primary")
+	if Session.in_match():
+		# Online match: spawn at the team's point and go straight to PC / Mobile choice
+		global_position = Session.spawn_point()
+		_show_mode_select()
+	elif Net.logged_in_as != "":
+		_show_main_menu()
+	else:
+		# Sign-in first, then the main menu (Играть / Профиль / Инвентарь / Магазин / Настройки).
+		var login := LoginScreen.new()
+		login.setup(Net)
+		layer.add_child(login)
+		login.finished.connect(_on_login_finished.bind(login))
 
 
 ## Builds the weapons from the equipped loadout (only owned items with a scene).
@@ -85,9 +95,44 @@ func _build_loadout() -> void:
 
 func _on_login_finished(login: Control) -> void:
 	login.queue_free()
+	_show_main_menu()
+
+
+func _show_main_menu() -> void:
 	var main_menu := MainMenu.new()
 	_menu_layer.add_child(main_menu)
 	main_menu.play_requested.connect(_on_play_requested.bind(main_menu))
+
+
+func _on_net_event(msg: Dictionary) -> void:
+	if msg.get("type") == "match_start":
+		Session.info = msg
+		get_tree().call_deferred("change_scene_to_file", "res://scenes/test_range.tscn")
+
+
+func set_hp(value: int) -> void:
+	hp = value
+	_update_hud()
+
+
+func die() -> void:
+	dead = true
+	hp = 0
+	_reload_left = 0.0
+	_update_hud()
+
+
+func respawn_at(pos: Vector3) -> void:
+	dead = false
+	hp = 100
+	global_position = pos
+	velocity = Vector3.ZERO
+	_update_hud()
+
+
+func freeze() -> void:
+	_frozen = true
+	velocity = Vector3.ZERO
 
 
 func _build_hud() -> void:
@@ -108,6 +153,15 @@ func _build_hud() -> void:
 
 func _on_play_requested(main_menu: Control) -> void:
 	main_menu.queue_free()
+	Net.request({"type": "leave_queue"}, _ignore_reply)  # training: leave any online queue
+	_show_mode_select()
+
+
+func _ignore_reply(_reply: Dictionary) -> void:
+	pass
+
+
+func _show_mode_select() -> void:
 	var menu := ModeSelect.new()
 	_menu_layer.add_child(menu)
 	menu.mode_chosen.connect(_on_mode_chosen)
@@ -180,7 +234,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if not _started:
+	if not _started or dead or _frozen:
 		return
 	_fire_cooldown = maxf(_fire_cooldown - delta, 0.0)
 	if _reload_left > 0.0:
@@ -245,7 +299,7 @@ func _on_attack_tapped() -> void:
 
 func _fire() -> void:
 	var s: Dictionary = _slots[_current]
-	if _reload_left > 0.0 or _fire_cooldown > 0.0:
+	if dead or _frozen or _reload_left > 0.0 or _fire_cooldown > 0.0:
 		return
 	if int(s["ammo"]) <= 0:
 		_start_reload()
@@ -258,6 +312,8 @@ func _fire() -> void:
 
 
 func _melee() -> void:
+	if dead or _frozen:
+		return
 	_weapon().play_attack()
 	_shoot(MELEE_RANGE, false)
 
@@ -287,6 +343,10 @@ func _shoot(max_dist: float, show_tracer: bool) -> void:
 	if not hit.is_empty():
 		end = hit["position"] as Vector3
 		_spawn_hit_marker(end)
+		var target: Object = hit["collider"]
+		if Session.in_match() and target.has_meta("uid"):
+			Net.send_now({"type": "hit", "target": str(target.get_meta("uid")),
+				"weapon": str(_slots[_current]["id"])})
 	if show_tracer:
 		var muzzle := from + forward * 0.45 + cam_basis.x * 0.22 - cam_basis.y * 0.18
 		_spawn_tracer(muzzle, end)
@@ -355,13 +415,14 @@ func _select(i: int) -> void:
 
 
 func _update_hud() -> void:
-	if _hud_label == null:
-		return
-	if _slots.is_empty():
+	if _hud_label == null or _slots.is_empty():
 		return
 	var s: Dictionary = _slots[_current]
-	if bool(s["melee"]):
-		_hud_label.text = str(s["name"])
-	else:
+	var weapon_line := str(s["name"])
+	if not bool(s["melee"]):
 		var status := "  перезарядка..." if _reload_left > 0.0 else ""
-		_hud_label.text = "%s   %d / %d%s" % [s["name"], int(s["ammo"]), int(s["mag"]), status]
+		weapon_line = "%s   %d / %d%s" % [s["name"], int(s["ammo"]), int(s["mag"]), status]
+	var top := ""
+	if Session.in_match():
+		top = "ВЫ ПОГИБЛИ" if dead else "HP %d" % hp
+	_hud_label.text = weapon_line if top == "" else top + "\n" + weapon_line

@@ -1,8 +1,13 @@
 class_name ServerClient
 extends Node
-## WebSocket client for the game server (accounts and profile sync).
-## Requests are sent in order; the server answers in the same order.
+## WebSocket client for the game server (accounts, profile sync, shop, 2 on 2 matches).
+## Requests get exactly one reply, in order. Match events are pushed by the server and are
+## delivered through the "event" signal. This node is the autoload "Net".
 ## Render's free tier can sleep, so the first request may wait up to TIMEOUT seconds.
+
+signal event(msg: Dictionary)
+
+const EVENT_TYPES := ["queued", "match_start", "state", "hit", "death", "respawn", "match_end"]
 
 const URL := "wss://blox-strike-server.onrender.com"
 const TIMEOUT := 90.0
@@ -21,6 +26,24 @@ var _sync_in := -1.0
 
 func request(msg: Dictionary, cb: Callable) -> void:
 	_queue.append({"msg": msg, "cb": cb, "t": 0.0})
+
+
+## Fire-and-forget (position updates, hits): no reply is expected. Dropped when offline.
+func send_now(msg: Dictionary) -> void:
+	if _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		_ws.send_text(JSON.stringify(msg))
+
+
+## Shop purchase on the server. The server answers with the new gold and owned list.
+func buy(item_id: String) -> void:
+	request({"type": "buy", "item": item_id}, _on_buy_reply)
+
+
+func _on_buy_reply(reply: Dictionary) -> void:
+	if reply.get("type") == "ok":
+		SaveData.apply_wallet(int(reply.get("gold", 0)), reply.get("owned", []))
+	else:
+		push_warning("buy failed: %s" % reply.get("code", "?"))
 
 
 ## Called after every local profile change; uploads the profile shortly after.
@@ -67,15 +90,20 @@ func _send_queue() -> void:
 
 
 func _read_replies() -> void:
+	_read_packets()
+
+
+func _read_packets() -> void:
 	while _ws.get_available_packet_count() > 0:
 		var text := _ws.get_packet().get_string_from_utf8()
-		if _waiting.is_empty():
+		var msg: Variant = JSON.parse_string(text)
+		if typeof(msg) != TYPE_DICTIONARY:
 			continue
-		var e: Dictionary = _waiting.pop_front()
-		var reply: Variant = JSON.parse_string(text)
-		if typeof(reply) != TYPE_DICTIONARY:
-			reply = {"type": "error", "code": "bad_reply", "message": "Сервер ответил непонятно"}
-		(e["cb"] as Callable).call(reply)
+		if (msg as Dictionary).get("type") in EVENT_TYPES:
+			event.emit(msg)
+		elif not _waiting.is_empty():
+			var e: Dictionary = _waiting.pop_front()
+			(e["cb"] as Callable).call(msg)
 
 
 func _check_timeouts() -> void:

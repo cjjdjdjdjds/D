@@ -1,0 +1,180 @@
+class_name MatchController
+extends Node
+## Runs one 2 on 2 match on the client: remote players, sending our position, the score
+## HUD and the result screen. Talks to the server only through the Net autoload.
+
+const SEND_INTERVAL := 0.1
+const RETURN_DELAY := 7.0
+const TEAM_NAMES := ["Синие", "Красные"]
+
+var _me := ""
+var _team := 0
+var _teams := {}  # uid -> team
+var _kills := {}  # uid -> kills
+var _remotes := {}  # uid -> RemotePlayer
+var _player = null
+var _hud: Label
+var _result: Label
+var _send_in := 0.0
+var _return_in := -1.0
+var _ended := false
+
+
+func _ready() -> void:
+	var info := Session.info
+	_me = str(info.get("you", ""))
+	_team = int(info.get("team", 0))
+	_player = get_tree().get_first_node_in_group("player")
+	var layer := CanvasLayer.new()
+	layer.layer = 6
+	add_child(layer)
+	_hud = Label.new()
+	_hud.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_hud.offset_top = 8.0
+	_hud.offset_left = -300.0
+	_hud.offset_right = 300.0
+	_hud.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hud.add_theme_font_size_override("font_size", 22)
+	layer.add_child(_hud)
+	_result = Label.new()
+	_result.set_anchors_preset(Control.PRESET_CENTER)
+	_result.offset_left = -300.0
+	_result.offset_right = 300.0
+	_result.offset_top = -80.0
+	_result.offset_bottom = 80.0
+	_result.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_result.add_theme_font_size_override("font_size", 30)
+	layer.add_child(_result)
+
+	var index := 0
+	for p in info.get("players", []):
+		var uid := str(p["uid"])
+		var team := int(p["team"])
+		_teams[uid] = team
+		_kills[uid] = 0
+		if uid != _me:
+			var remote := RemotePlayer.new()
+			add_child(remote)
+			remote.setup(uid, str(p["nick"]), team, _start_pos(team, index))
+			_remotes[uid] = remote
+		index += 1
+	Net.event.connect(_on_event)
+
+
+func _start_pos(team: int, index: int) -> Vector3:
+	return Vector3(-6.0 + 4.0 * float(index % 4), 1.0, 34.0 if team == 0 else -34.0)
+
+
+func _process(delta: float) -> void:
+	if _player == null:
+		return
+	_send_in -= delta
+	if _send_in <= 0.0 and not _ended and not bool(_player.get("dead")):
+		_send_in = SEND_INTERVAL
+		var p: Vector3 = _player.global_position
+		Net.send_now({"type": "state", "pos": [p.x, p.y, p.z], "yaw": _player.rotation.y,
+			"pitch": _player.camera.rotation.x})
+	if _return_in > 0.0:
+		_return_in -= delta
+		if _return_in <= 0.0:
+			_leave()
+	_update_hud()
+
+
+func _team_kills() -> Array:
+	var totals := [0, 0]
+	for uid in _kills:
+		totals[int(_teams[uid])] += int(_kills[uid])
+	return totals
+
+
+func _update_hud() -> void:
+	var totals := _team_kills()
+	_hud.text = "%s %d : %d %s   |   твои убийства: %d" % [
+		TEAM_NAMES[0], totals[0], totals[1], TEAM_NAMES[1], int(_kills.get(_me, 0))]
+
+
+func _on_event(msg: Dictionary) -> void:
+	match str(msg.get("type", "")):
+		"state":
+			_on_state(msg)
+		"hit":
+			if str(msg.get("target", "")) == _me and _player != null:
+				_player.set_hp(int(msg.get("hp", 0)))
+		"death":
+			_on_death(msg)
+		"respawn":
+			_on_respawn(msg)
+		"match_end":
+			_on_match_end(msg)
+
+
+func _on_state(msg: Dictionary) -> void:
+	var uid := str(msg.get("uid", ""))
+	if uid == _me or not _remotes.has(uid):
+		return
+	var pos: Array = msg.get("pos", [0.0, 0.0, 0.0])
+	_remotes[uid].set_state(Vector3(float(pos[0]), float(pos[1]), float(pos[2])),
+		float(msg.get("yaw", 0.0)))
+
+
+func _on_death(msg: Dictionary) -> void:
+	var kills: Dictionary = msg.get("kills", {})
+	for uid in kills:
+		_kills[str(uid)] = int(kills[uid])
+	var victim := str(msg.get("victim", ""))
+	if victim == _me and _player != null:
+		_player.die()
+	elif _remotes.has(victim):
+		_remotes[victim].visible = false
+
+
+func _on_respawn(msg: Dictionary) -> void:
+	var uid := str(msg.get("uid", ""))
+	var pos: Array = msg.get("pos", [0.0, 1.0, 0.0])
+	var at := Vector3(float(pos[0]), float(pos[1]), float(pos[2]))
+	if uid == _me and _player != null:
+		_player.respawn_at(at)
+	elif _remotes.has(uid):
+		var remote: RemotePlayer = _remotes[uid]
+		remote.visible = true
+		remote.global_position = at
+		remote.set_state(at, 0.0)
+
+
+func _on_match_end(msg: Dictionary) -> void:
+	if _ended:
+		return
+	_ended = true
+	if _player != null:
+		_player.freeze()
+	var winner := int(msg.get("winner", -1))
+	var mine := {}
+	for r in msg.get("results", []):
+		if str(r.get("uid", "")) == _me:
+			mine = r
+	var title := "Ничья"
+	if winner == _team:
+		title = "Победа!"
+	elif winner >= 0:
+		title = "Поражение"
+	var text := title
+	if not mine.is_empty():
+		text += "\nУбийств: %d   Смертей: %d\n+%d голды (всего %d)" % [
+			int(mine["kills"]), int(mine["deaths"]), int(mine["reward"]), int(mine["gold"])]
+		SaveData.apply_wallet(int(mine["gold"]), SaveData.get_value("owned", []))
+		var stats: Dictionary = (SaveData.get_value("stats", {}) as Dictionary).duplicate()
+		stats["kills"] = int(stats.get("kills", 0)) + int(mine["kills"])
+		stats["deaths"] = int(stats.get("deaths", 0)) + int(mine["deaths"])
+		if winner == _team:
+			stats["wins"] = int(stats.get("wins", 0)) + 1
+		SaveData.set_value("stats", stats)
+	_result.text = text
+	_return_in = RETURN_DELAY
+
+
+func _leave() -> void:
+	if Net.event.is_connected(_on_event):
+		Net.event.disconnect(_on_event)
+	Session.clear()
+	get_tree().call_deferred("change_scene_to_file", "res://scenes/test_range.tscn")

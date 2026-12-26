@@ -40,6 +40,7 @@ func _process(_delta: float) -> bool:
 		_check(not SaveData.set_nick("   "), "empty nick rejected")
 		_check_login()
 		_check_weapons()
+		_check_match()
 		print("MENUCHECK DONE fails=%d" % _fail)
 		quit(1 if _fail > 0 else 0)
 		return true
@@ -90,3 +91,30 @@ func _check_weapons() -> void:
 				"%s has reload and fire clips" % id)
 		_check(int(item.get("mag", 1)) > 0 or item["slot"] == "melee", "%s has a magazine size" % id)
 		node.free()
+
+
+func _check_match() -> void:
+	var holder := Node3D.new()
+	root.add_child(holder)
+	MatchMap.build(holder)
+	var bodies := 0
+	for c in holder.get_children():
+		if c is StaticBody3D:
+			bodies += 1
+	_check(bodies > 60, "warehouse map has floor, walls, crates and containers (%d bodies)" % bodies)
+	var remote := RemotePlayer.new()
+	root.add_child(remote)
+	remote.setup("12345678", "Ivan", 1, Vector3(0, 0, 30))
+	var tagged := false
+	for c in remote.get_children():
+		if c is StaticBody3D and c.has_meta("uid") and c.get_meta("uid") == "12345678":
+			tagged = true
+	_check(tagged, "remote player collider carries its uid for hits")
+	Session.info = {"spawn": [1.0, 2.0, 3.0]}
+	_check(Session.in_match() and Session.spawn_point() == Vector3(1, 2, 3), "session spawn point")
+	Session.clear()
+	_check(not Session.in_match(), "session cleared")
+	SaveData.apply_wallet(777, ["ak47", "knife"])
+	_check(int(SaveData.get_value("gold", 0)) == 777, "server wallet applied")
+	holder.free()
+	remote.free()

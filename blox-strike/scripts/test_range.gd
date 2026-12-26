@@ -18,3 +18,8 @@ func _ready() -> void:
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
 	add_child(world_env)
+
+	# Online 2 on 2: the warehouse map replaces the training boxes, and the match runs here
+	if Session.in_match():
+		MatchMap.build(self)
+		add_child(MatchController.new())

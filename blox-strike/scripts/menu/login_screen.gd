@@ -116,6 +116,7 @@ func _on_reply(reply: Dictionary, login: String) -> void:
 	SaveData.set_value("last_login", login)
 	_server.logged_in_as = login
 	SaveData.on_change = _server.schedule_sync
+	SaveData.on_purchase = _server.buy
 	finished.emit()
 
 
