@@ -10,7 +10,8 @@ config_version=5
 
 [application]
 
-config/name="Blox Strike — Godot Prototype"
+config/name="Blox Strike"
+config/version="0.1"
 config/description="Blocky 3D FPS prototype in the style of Blox Strike. Procedural AK-47 + default knife viewmodels with reload / hit / inspect animations."
 run/main_scene="res://scenes/test_range.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
@@ -31,3 +32,7 @@ pointing/emulate_touch_from_mouse=false
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 environment/defaults/default_clear_color=Color(0.1, 0.12, 0.16, 1)
+
+[autoload]
+
+Updater="*res://scripts/updater.gd"
