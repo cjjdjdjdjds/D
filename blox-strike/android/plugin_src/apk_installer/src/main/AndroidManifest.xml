@@ -4,7 +4,7 @@
 
     <application>
         <provider
-            android:name="androidx.core.content.FileProvider"
+            android:name="com.blockstrike.installer.InstallFileProvider"
             android:authorities="${applicationId}.apkinstaller"
             android:exported="false"
             android:grantUriPermissions="true">
