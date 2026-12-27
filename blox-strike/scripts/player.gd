@@ -40,6 +40,7 @@ var _frozen := false
 
 func _ready() -> void:
 	add_to_group("player")
+	TouchUI.install()
 	Net.event.connect(_on_net_event)
 	# Start screen: the player chooses PC or Mobile. Movement and input wait for it.
 	var layer := CanvasLayer.new()
