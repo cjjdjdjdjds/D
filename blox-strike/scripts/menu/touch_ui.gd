@@ -11,6 +11,22 @@ static func attach(_root: Control) -> void:
 	_ensure()
 
 
+## Every Button fires on press (not on release): on phones the release is often lost,
+## so a tap showed the pressed look but never triggered the action.
+static func install() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree.node_added.is_connected(_on_node_added):
+		return
+	tree.node_added.connect(_on_node_added)
+	for n in tree.root.find_children("*", "BaseButton", true, false):
+		(n as BaseButton).action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
+
+
+static func _on_node_added(n: Node) -> void:
+	if n is BaseButton:
+		(n as BaseButton).action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
+
+
 static func log(text: String) -> void:
 	_ensure()
 	_lines.append(text)
