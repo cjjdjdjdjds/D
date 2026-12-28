@@ -21,7 +21,7 @@ const ITEMS := [
 		"id": "m4",
 		"name": "M4A1",
 		"slot": "primary",
-		"price": 3100,
+		"price": 2900,
 		"model": "res://models/m4.glb",
 		"scene": "res://scenes/weapons/m4.tscn",
 		"auto": true,

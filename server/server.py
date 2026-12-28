@@ -39,7 +39,7 @@ LOGIN_FAIL_DELAY = 1.0
 START_GOLD = 1000
 
 # Shop prices. Keep in sync with scripts/catalog.gd. Market-only items are not listed.
-PRICES = {"ak47": 2700, "m4": 3100, "awp": 4750, "usp": 200, "deagle": 700}
+PRICES = {"ak47": 2700, "m4": 2900, "awp": 4750, "usp": 200, "deagle": 700}
 SERVER_OWNED_KEYS = ("gold", "owned")
 
 store = None
