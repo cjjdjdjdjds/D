@@ -2,8 +2,7 @@ class_name ModeSelect
 extends Control
 ## Start screen: the player picks "PC" (keyboard + mouse) or "Mobile" (touch).
 ##
-## Buttons are hit-tested by hand, because touch-to-mouse emulation is off
-## (see project.godot) and regular Buttons would not react to taps on phones.
+## Buttons are hit-tested by hand, so taps work on phones without relying on mouse emulation.
 
 signal mode_chosen(mobile: bool)
 
@@ -49,7 +48,7 @@ func _button_rects() -> Dictionary:
 
 
 func _input(event: InputEvent) -> void:
-	if _done:
+	if _done or event.has_meta("ka_touch_bridge"):
 		return
 	var pos := Vector2.INF
 	if event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed:
@@ -80,7 +79,7 @@ func _draw() -> void:
 	var rects := _button_rects()
 	var top: float = (rects["pc"] as Rect2).position.y
 	draw_rect(Rect2(Vector2.ZERO, s), Color(0.05, 0.06, 0.08, 0.9))
-	draw_string(font, Vector2(0, top - 64), "BLOX STRIKE",
+	draw_string(font, Vector2(0, top - 64), "KA STRIKE",
 			HORIZONTAL_ALIGNMENT_CENTER, s.x, 40, Color(1, 1, 1, 0.95))
 	draw_string(font, Vector2(0, top - 34), "Выберите управление",
 			HORIZONTAL_ALIGNMENT_CENTER, s.x, 18, Color(1, 1, 1, 0.6))

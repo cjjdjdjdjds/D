@@ -1,4 +1,4 @@
-name: Blox Strike — Android APK & update pack
+name: Ka Strike — Android APK & update pack
 
 on:
   push:
@@ -136,5 +136,5 @@ jobs:
           set -euo pipefail
           gh release create "build-${BUILD}" build/blox-strike.apk build/update.pck \
             --repo "$GITHUB_REPOSITORY" --latest \
-            --title "Blox Strike build ${BUILD}" \
+            --title "Ka Strike build ${BUILD}" \
             --notes "Build ${BUILD}. blox-strike.apk installs in-app via the Скачать обновление button."

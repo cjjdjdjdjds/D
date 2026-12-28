@@ -59,6 +59,8 @@ func _process(_delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	if _panel == null or (_state != "available" and _state != "error"):
 		return
+	if event.has_meta("ka_touch_bridge"):
+		return  # a copy of a tap already handled from the touch itself (see TouchBridge)
 	var pos := Vector2.INF
 	if event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed:
 		pos = (event as InputEventScreenTouch).position

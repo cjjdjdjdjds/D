@@ -57,6 +57,14 @@ class TursoStore:
             " nick TEXT NOT NULL,"
             " profile TEXT NOT NULL DEFAULT '{}')",
             [],
+        ), (
+            "CREATE TABLE IF NOT EXISTS listings (\n"
+            " id TEXT PRIMARY KEY,\n"
+            " item TEXT NOT NULL,\n"
+            " seller_login TEXT NOT NULL,\n"
+            " seller_nick TEXT NOT NULL,\n"
+            " price INTEGER NOT NULL)",
+            [],
         )])
 
     def get_user(self, login):
@@ -79,10 +87,43 @@ class TursoStore:
     def save_profile(self, login, profile):
         self._run([("UPDATE users SET profile = ? WHERE login = ?", [json.dumps(profile), login])])
 
+    def add_listing(self, lid, item, login, nick, price):
+        self._run([(
+            "INSERT INTO listings (id, item, seller_login, seller_nick, price) VALUES (?, ?, ?, ?, ?)",
+            [lid, item, login, nick, price],
+        )])
+
+    def get_listing(self, lid):
+        (res,) = self._run([(
+            "SELECT id, item, seller_login, seller_nick, price FROM listings WHERE id = ?", [lid])])
+        rows = res.get("rows", []) if res else []
+        if not rows:
+            return None
+        vals = [_val(c) for c in rows[0]]
+        return {"id": vals[0], "item": vals[1], "seller_login": vals[2], "seller_nick": vals[3],
+                "price": int(vals[4])}
+
+    def list_listings(self, item, limit=50):
+        (res,) = self._run([(
+            "SELECT id, item, seller_login, seller_nick, price FROM listings WHERE item = ?"
+            " ORDER BY price ASC, id ASC LIMIT ?", [item, limit])])
+        out = []
+        for row in res.get("rows", []) if res else []:
+            vals = [_val(c) for c in row]
+            out.append({"id": vals[0], "item": vals[1], "seller_login": vals[2],
+                        "seller_nick": vals[3], "price": int(vals[4])})
+        return out
+
+    def delete_listing(self, lid):
+        # Returns True only for the call that actually removed the row (no double sale)
+        (res,) = self._run([("DELETE FROM listings WHERE id = ?", [lid])])
+        return int(res.get("affected_row_count", 0)) == 1
+
 
 class MemoryStore:
     def __init__(self):
         self.users = {}
+        self.listings = {}
         self.lock = threading.Lock()
 
     def init(self):
@@ -104,6 +145,26 @@ class MemoryStore:
     def save_profile(self, login, profile):
         with self.lock:
             self.users[login]["profile"] = dict(profile)
+
+    def add_listing(self, lid, item, login, nick, price):
+        with self.lock:
+            self.listings[lid] = {"id": lid, "item": item, "seller_login": login,
+                                  "seller_nick": nick, "price": int(price)}
+
+    def get_listing(self, lid):
+        with self.lock:
+            row = self.listings.get(lid)
+            return dict(row) if row else None
+
+    def list_listings(self, item, limit=50):
+        with self.lock:
+            rows = [dict(r) for r in self.listings.values() if r["item"] == item]
+        rows.sort(key=lambda r: (r["price"], r["id"]))
+        return rows[:limit]
+
+    def delete_listing(self, lid):
+        with self.lock:
+            return self.listings.pop(lid, None) is not None
 
 
 def _arg(v):

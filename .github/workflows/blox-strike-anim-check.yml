@@ -1,4 +1,4 @@
-name: Blox Strike — headless animation check
+name: Ka Strike — headless animation check
 
 on:
   workflow_dispatch:

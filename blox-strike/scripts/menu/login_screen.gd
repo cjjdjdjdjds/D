@@ -2,6 +2,8 @@ class_name LoginScreen
 extends Control
 ## Sign-in screen shown before the main menu. Account = login + password (no email).
 ## "Играть без входа" keeps a local profile and does not sync.
+## Taps reach the buttons and fields through TouchBridge (autoload), as mouse clicks.
+## The buttons stay enabled while the server answers; a second request waits for the first.
 
 signal finished
 
@@ -14,6 +16,7 @@ var _login: LineEdit
 var _pass: LineEdit
 var _status: Label
 var _buttons: Array[Button] = []
+var _busy := false
 
 
 func setup(server: ServerClient) -> void:
@@ -37,7 +40,7 @@ func _ready() -> void:
 	center.add_child(box)
 
 	var title := Label.new()
-	title.text = "BLOX STRIKE"
+	title.text = "KA STRIKE"
 	title.add_theme_font_size_override("font_size", 30)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
@@ -76,8 +79,7 @@ func _button(box: VBoxContainer, text: String, handler: Callable) -> Button:
 
 
 func _set_busy(busy: bool) -> void:
-	for b in _buttons:
-		b.disabled = busy
+	_busy = busy
 
 
 func _on_login_pressed() -> void:
@@ -96,6 +98,9 @@ func _send(kind: String, login: String, password: String, nick := "") -> void:
 		return
 	if password.length() < MIN_PASSWORD:
 		_status.text = "Введите пароль (от 6 символов)."
+		return
+	if _busy:
+		_status.text = WAIT_TEXT
 		return
 	var msg := {"type": kind, "login": login, "password": password}
 	if nick != "":

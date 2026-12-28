@@ -7,6 +7,7 @@ extends CharacterBody3D
 ##          Esc — release the mouse (click again to capture).
 ## Mobile:  joystick (move), drag on the right half (look), buttons for
 ##          fire (hold), melee, jump, reload, inspect and switch.
+## Sounds: gunshots, reloads, hits on enemies and footsteps (see Sfx).
 
 const SPEED := 5.0
 const SPRINT_SPEED := 8.0
@@ -33,6 +34,7 @@ var _reload_left := 0.0
 var _fire_cooldown := 0.0
 var _hud_label: Label
 var _frozen := false
+var _step_dist := 0.0  # metres walked since the last footstep sound
 
 @onready var camera: Camera3D = $Camera3D
 @onready var _viewmodel: Node3D = $Camera3D/Viewmodel
@@ -65,15 +67,21 @@ func _ready() -> void:
 
 
 ## Builds the weapons from the equipped loadout (only owned items with a scene).
-func _build_loadout() -> void:
+## overrides: slot -> gun id bought during the match (replaces the equipped gun of that slot
+## for one life). Bought guns are not owned, so they skip the ownership check.
+func _build_loadout(overrides: Dictionary = {}) -> void:
 	for child in _viewmodel.get_children():
 		_viewmodel.remove_child(child)
 		child.queue_free()
+	weapons.clear()
+	_slots.clear()
+	_slot_index.clear()
 	var equipped: Dictionary = SaveData.get_value("equipped", {})
 	for slot in ["primary", "secondary", "melee"]:
-		var id := str(equipped.get(slot, ""))
+		var bought := overrides.has(slot)
+		var id := str(overrides[slot]) if bought else str(equipped.get(slot, ""))
 		var item := Catalog.get_item(id)
-		if item.is_empty() or item.get("scene", "") == "" or not SaveData.owns(id):
+		if item.is_empty() or item.get("scene", "") == "" or (not bought and not SaveData.owns(id)):
 			continue
 		var node := (load(item["scene"]) as PackedScene).instantiate() as WeaponAnimator
 		_viewmodel.add_child(node)
@@ -82,6 +90,7 @@ func _build_loadout() -> void:
 		weapons.append(node)
 		_slots.append({
 			"id": id,
+			"slot": slot,
 			"name": item["name"],
 			"melee": slot == "melee",
 			"auto": bool(item.get("auto", false)),
@@ -123,12 +132,31 @@ func die() -> void:
 	_update_hud()
 
 
-func respawn_at(pos: Vector3) -> void:
+## loadout: guns bought after the last death (slot -> id); empty means the equipped guns.
+func respawn_at(pos: Vector3, loadout: Dictionary = {}) -> void:
 	dead = false
 	hp = 100
 	global_position = pos
 	velocity = Vector3.ZERO
+	_rebuild_for_life(loadout)
 	_update_hud()
+
+
+func _rebuild_for_life(loadout: Dictionary) -> void:
+	var keep := "primary"
+	if not _slots.is_empty():
+		keep = str(_slots[_current]["slot"])
+	_build_loadout(loadout)
+	if weapons.is_empty():
+		return
+	if _slot_index.has(keep):
+		_select_slot(keep)
+	else:
+		_select(0)
+
+
+func uses_touch() -> bool:
+	return _is_mobile
 
 
 func freeze() -> void:
@@ -289,6 +317,18 @@ func _physics_process(delta: float) -> void:
 		velocity.x = move_toward(velocity.x, 0.0, speed * 4.0 * delta)
 		velocity.z = move_toward(velocity.z, 0.0, speed * 4.0 * delta)
 	move_and_slide()
+	_footsteps(delta)
+
+
+## One footstep sound every 2.2 metres walked on the ground.
+func _footsteps(delta: float) -> void:
+	if not is_on_floor():
+		_step_dist = 0.0
+		return
+	_step_dist += Vector2(velocity.x, velocity.z).length() * delta
+	if _step_dist >= 2.2:
+		_step_dist = 0.0
+		Sfx.step()
 
 
 # --- combat -------------------------------------------------------------
@@ -312,6 +352,7 @@ func _fire() -> void:
 	s["ammo"] = int(s["ammo"]) - 1
 	_fire_cooldown = float(s["interval"])
 	_weapon().play_fire()
+	Sfx.gunshot()
 	_shoot(FIRE_RANGE, true)
 	_update_hud()
 
@@ -332,6 +373,7 @@ func _start_reload() -> void:
 		return
 	_reload_left = float(s["reload"])
 	_weapon().play_reload()
+	Sfx.reload()
 	_update_hud()
 
 
@@ -349,6 +391,8 @@ func _shoot(max_dist: float, show_tracer: bool) -> void:
 		end = hit["position"] as Vector3
 		_spawn_hit_marker(end)
 		var target: Object = hit["collider"]
+		if target.has_meta("uid"):
+			Sfx.hit()  # confirms damage on an enemy
 		if Session.in_match() and target.has_meta("uid"):
 			Net.send_now({"type": "hit", "target": str(target.get_meta("uid")),
 				"weapon": str(_slots[_current]["id"])})

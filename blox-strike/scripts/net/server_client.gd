@@ -1,6 +1,6 @@
 class_name ServerClient
 extends Node
-## WebSocket client for the game server (accounts, profile sync, shop, 2 on 2 matches).
+## WebSocket client for the game server (accounts, profile sync, shop, market, 2 on 2 matches).
 ## Requests get exactly one reply, in order. Match events are pushed by the server and are
 ## delivered through the "event" signal. This node is the autoload "Net".
 ## Render's free tier can sleep, so the first request may wait up to TIMEOUT seconds.
@@ -44,6 +44,45 @@ func _on_buy_reply(reply: Dictionary) -> void:
 		SaveData.apply_wallet(int(reply.get("gold", 0)), reply.get("owned", []))
 	else:
 		push_warning("buy failed: %s" % reply.get("code", "?"))
+
+
+## Gold, owned items and equipped slots as the server has them (after trades made elsewhere).
+func refresh_wallet() -> void:
+	if logged_in_as != "":
+		request({"type": "wallet"}, _wallet_then.bind(Callable()))
+
+
+## Market: sales of an item, anyone may look (no login needed). cb gets the reply.
+func market_list(item_id: String, cb: Callable) -> void:
+	request({"type": "market_list", "item": item_id}, cb)
+
+
+## Puts an owned item on sale. cb gets the reply; the wallet is updated on success.
+func market_sell(item_id: String, price: int, cb: Callable) -> void:
+	request({"type": "market_sell", "item": item_id, "price": price}, _wallet_then.bind(cb))
+
+
+func market_buy(listing_id: String, cb: Callable) -> void:
+	request({"type": "market_buy", "listing": listing_id}, _wallet_then.bind(cb))
+
+
+func market_cancel(listing_id: String, cb: Callable) -> void:
+	request({"type": "market_cancel", "listing": listing_id}, _wallet_then.bind(cb))
+
+
+## Buys a gun during a match, only while dead. The gun is for this life.
+func combat_buy(item_id: String, cb: Callable) -> void:
+	request({"type": "combat_buy", "item": item_id}, _wallet_then.bind(cb))
+
+
+## Applies gold / owned / equipped from a successful reply, then calls cb with the reply.
+func _wallet_then(reply: Dictionary, cb: Callable) -> void:
+	if reply.get("type") == "ok" and reply.has("gold"):
+		# Some replies (a purchase in a match) carry gold only: keep the owned list as it is
+		var owned: Array = reply.get("owned", SaveData.get_value("owned", []))
+		SaveData.apply_wallet(int(reply.get("gold", 0)), owned, reply.get("equipped", null))
+	if cb.is_valid():
+		cb.call(reply)
 
 
 ## Called after every local profile change; uploads the profile shortly after.

@@ -1,10 +1,16 @@
-"""Blox Strike game server (WebSocket, JSON messages).
+"""Ka Strike game server (WebSocket, JSON messages).
 
 Client -> server:
   {"type": "register", "login", "password", "nick"}
   {"type": "login", "login", "password"}
+  {"type": "wallet"}                              gold, owned, equipped (needs login)
   {"type": "save", "profile": {...}}            nick, equipped, settings, stats (gold/owned are ignored)
-  {"type": "buy", "item": "usp"}                 spends server gold, adds the item
+  {"type": "buy", "item": "usp"}                 shop: spends server gold, adds the item
+  {"type": "market_list", "item": "m9"}          sales of an item (no login needed)
+  {"type": "market_sell", "item", "price"}       puts an owned item on sale (needs login)
+  {"type": "market_buy", "listing": id}          buys a sale (needs login)
+  {"type": "market_cancel", "listing": id}       takes your own sale back (needs login)
+  {"type": "combat_buy", "item": "awp"}          in match, only while dead: buys a gun for this life
   {"type": "queue"} / {"type": "leave_queue"}    2 on 2 matchmaking (needs login)
   {"type": "state", "pos": [x,y,z], "yaw", "pitch"}   in match
   {"type": "hit", "target": uid, "weapon": id}        in match, server applies the damage
@@ -15,6 +21,7 @@ hit, death, respawn, match_end). Gold is kept on the server only.
 """
 
 import asyncio
+import contextlib
 import hashlib
 import hmac
 import json
@@ -40,7 +47,14 @@ START_GOLD = 1000
 
 # Shop prices. Keep in sync with scripts/catalog.gd. Market-only items are not listed.
 PRICES = {"ak47": 2700, "m4": 2900, "awp": 4750, "usp": 200, "deagle": 700}
+# Slot of each gun that can be bought (shop or during a match)
+WEAPON_SLOT = {"ak47": "primary", "m4": "primary", "awp": "primary", "usp": "secondary", "deagle": "secondary"}
+# Items that are sold only between players
+MARKET_ITEMS = ("m9",)
+MAX_PRICE = 1_000_000
+LISTING_ID_RE = re.compile(r"^[0-9a-f]{12}$")
 SERVER_OWNED_KEYS = ("gold", "owned")
+SLOTS = ("primary", "secondary", "melee")
 
 store = None
 matchmaker = None
@@ -90,6 +104,32 @@ def lock_for(login):
     if login not in _locks:
         _locks[login] = asyncio.Lock()
     return _locks[login]
+
+
+@contextlib.asynccontextmanager
+async def locked(*logins):
+    """Locks several accounts in a fixed order, so two trades cannot deadlock."""
+    async with contextlib.AsyncExitStack() as stack:
+        for login in sorted(set(logins)):
+            await stack.enter_async_context(lock_for(login))
+        yield
+
+
+def fix_equipped(equipped, owned):
+    """Keeps only equipped items the player owns; the melee slot falls back to the knife."""
+    equipped = equipped if isinstance(equipped, dict) else {}
+    out = {}
+    for slot in SLOTS:
+        item = equipped.get(slot, "")
+        if item in owned:
+            out[slot] = item
+        else:
+            out[slot] = "knife" if slot == "melee" and "knife" in owned else ""
+    return out
+
+
+def valid_price(price):
+    return isinstance(price, int) and not isinstance(price, bool) and 1 <= price <= MAX_PRICE
 
 
 async def grant_gold(login, amount):
@@ -144,6 +184,12 @@ def _bind(conn, login, uid, nick):
     conn.nick = nick
 
 
+async def handle_wallet(conn):
+    profile = (await asyncio.to_thread(store.get_user, conn.login))["profile"]
+    return ok("wallet", gold=profile.get("gold", 0), owned=profile.get("owned", []),
+              equipped=fix_equipped(profile.get("equipped"), profile.get("owned", [])))
+
+
 async def handle_save(conn, msg):
     profile = msg.get("profile")
     if not isinstance(profile, dict):
@@ -155,6 +201,7 @@ async def handle_save(conn, msg):
         new = {k: v for k, v in profile.items() if k not in SERVER_OWNED_KEYS}
         for key in SERVER_OWNED_KEYS:
             new[key] = stored.get(key)
+        new["equipped"] = fix_equipped(new.get("equipped"), new["owned"])
         if isinstance(new.get("nick"), str):
             conn.nick = new["nick"][:16]
         await asyncio.to_thread(store.save_profile, conn.login, new)
@@ -182,6 +229,123 @@ async def handle_buy(conn, msg):
     return ok("buy", gold=profile["gold"], owned=owned)
 
 
+async def combat_purchase(login, item):
+    """Buys a gun for the current match (called by the room). Gold is spent now."""
+    slot, price = WEAPON_SLOT.get(item), PRICES.get(item)
+    if slot is None or price is None:
+        return {"type": "error", "code": "bad_item", "message": "Этот предмет нельзя купить в бою"}
+    async with lock_for(login):
+        user = await asyncio.to_thread(store.get_user, login)
+        profile = user["profile"]
+        if item in profile.get("owned", []):
+            return {"type": "error", "code": "owned", "message": "Это оружие уже есть в инвентаре"}
+        gold = int(profile.get("gold", 0))
+        if gold < price:
+            return {"type": "error", "code": "no_gold", "message": "Не хватает голды"}
+        profile["gold"] = gold - price
+        await asyncio.to_thread(store.save_profile, login, profile)
+    return {"type": "ok", "action": "combat_buy", "item": item, "slot": slot, "gold": profile["gold"]}
+
+
+def _market_item(msg):
+    item = str(msg.get("item", ""))
+    return item if item in MARKET_ITEMS else None
+
+
+async def handle_market_list(conn, msg):
+    item = _market_item(msg)
+    if item is None:
+        return err("bad_item", "Этот предмет нельзя продать на рынке")
+    rows = await asyncio.to_thread(store.list_listings, item)
+    listings = [{"id": r["id"], "nick": r["seller_nick"], "price": r["price"],
+                 "mine": conn.login is not None and r["seller_login"] == conn.login} for r in rows]
+    return ok("market_list", item=item, listings=listings)
+
+
+async def handle_market_sell(conn, msg):
+    item = _market_item(msg)
+    if item is None:
+        return err("bad_item", "Этот предмет нельзя продать на рынке")
+    price = msg.get("price")
+    if not valid_price(price):
+        return err("bad_price", "Цена: от 1 до %d голды" % MAX_PRICE)
+    async with lock_for(conn.login):
+        profile = (await asyncio.to_thread(store.get_user, conn.login))["profile"]
+        owned = list(profile.get("owned", []))
+        if item not in owned:
+            return err("not_owned", "Этого оружия нет в инвентаре")
+        owned.remove(item)
+        equipped = fix_equipped(profile.get("equipped"), owned)
+        profile["owned"], profile["equipped"] = owned, equipped
+        listing_id = secrets.token_hex(6)
+        await asyncio.to_thread(store.add_listing, listing_id, item, conn.login,
+                                conn.nick or conn.login, price)
+        try:
+            await asyncio.to_thread(store.save_profile, conn.login, profile)
+        except Exception:
+            await asyncio.to_thread(store.delete_listing, listing_id)  # undo: item stays owned
+            raise
+    return ok("market_sell", listing=listing_id, gold=profile.get("gold", 0), owned=owned,
+              equipped=equipped)
+
+
+async def handle_market_buy(conn, msg):
+    listing_id = str(msg.get("listing", ""))
+    if not LISTING_ID_RE.match(listing_id):
+        return err("bad_listing", "Такого объявления нет")
+    listing = await asyncio.to_thread(store.get_listing, listing_id)
+    if listing is None:
+        return err("gone", "Объявление уже закрыто")
+    seller = listing["seller_login"]
+    if seller == conn.login:
+        return err("own", "Это ваше объявление")
+    async with locked(conn.login, seller):
+        buyer_user = await asyncio.to_thread(store.get_user, conn.login)
+        seller_user = await asyncio.to_thread(store.get_user, seller)
+        if seller_user is None:
+            return err("gone", "Объявление уже закрыто")
+        buyer = buyer_user["profile"]
+        owned = list(buyer.get("owned", []))
+        item, price = listing["item"], listing["price"]
+        if item in owned:
+            return err("owned", "Это оружие уже есть в инвентаре")
+        gold = int(buyer.get("gold", 0))
+        if gold < price:
+            return err("no_gold", "Не хватает голды")
+        if not await asyncio.to_thread(store.delete_listing, listing_id):
+            return err("gone", "Объявление уже закрыто")  # someone else bought it first
+        owned.append(item)
+        buyer["owned"], buyer["gold"] = owned, gold - price
+        seller_profile = seller_user["profile"]
+        seller_profile["gold"] = int(seller_profile.get("gold", 0)) + price
+        await asyncio.to_thread(store.save_profile, conn.login, buyer)
+        await asyncio.to_thread(store.save_profile, seller, seller_profile)
+    return ok("market_buy", gold=buyer["gold"], owned=owned,
+              equipped=fix_equipped(buyer.get("equipped"), owned))
+
+
+async def handle_market_cancel(conn, msg):
+    listing_id = str(msg.get("listing", ""))
+    if not LISTING_ID_RE.match(listing_id):
+        return err("bad_listing", "Такого объявления нет")
+    listing = await asyncio.to_thread(store.get_listing, listing_id)
+    if listing is None:
+        return err("gone", "Объявление уже закрыто")
+    if listing["seller_login"] != conn.login:
+        return err("not_yours", "Это не ваше объявление")
+    async with lock_for(conn.login):
+        if not await asyncio.to_thread(store.delete_listing, listing_id):
+            return err("gone", "Объявление уже закрыто")
+        profile = (await asyncio.to_thread(store.get_user, conn.login))["profile"]
+        owned = list(profile.get("owned", []))
+        if listing["item"] not in owned:
+            owned.append(listing["item"])
+        profile["owned"] = owned
+        await asyncio.to_thread(store.save_profile, conn.login, profile)
+    return ok("market_cancel", gold=profile.get("gold", 0), owned=owned,
+              equipped=fix_equipped(profile.get("equipped"), owned))
+
+
 async def dispatch(conn, msg):
     kind = msg.get("type")
     if kind == "ping":
@@ -194,6 +358,21 @@ async def dispatch(conn, msg):
         return await handle_save(conn, msg) if conn.login else err("not_logged_in", "Сначала войдите")
     if kind == "buy":
         return await handle_buy(conn, msg) if conn.login else err("not_logged_in", "Сначала войдите")
+    if kind == "wallet":
+        return await handle_wallet(conn) if conn.login else err("not_logged_in", "Сначала войдите")
+    if kind == "market_list":
+        return await handle_market_list(conn, msg)
+    if kind in ("market_sell", "market_buy", "market_cancel"):
+        if not conn.login:
+            return err("not_logged_in", "Сначала войдите")
+        handler = {"market_sell": handle_market_sell, "market_buy": handle_market_buy,
+                   "market_cancel": handle_market_cancel}[kind]
+        return await handler(conn, msg)
+    if kind == "combat_buy":
+        room = conn.room
+        if room is None or conn.uid not in room.players:
+            return err("not_in_match", "Покупка доступна только в бою")
+        return json.dumps(await room.handle_combat_buy(room.players[conn.uid], msg))
     if kind == "queue":
         if not conn.login:
             return err("not_logged_in", "Сначала войдите")
@@ -258,7 +437,7 @@ async def main():
     port = int(os.environ.get("PORT", "8765"))
     async with serve(handler, "0.0.0.0", port, max_size=MAX_MESSAGE,
                      process_request=health_check):
-        print("Blox Strike server listening on port %d" % port, flush=True)
+        print("Ka Strike server listening on port %d" % port, flush=True)
         await asyncio.Future()
 
 
@@ -269,6 +448,9 @@ class _ServerView:
 
     async def grant_gold(self, login, amount):
         return await grant_gold(login, amount)
+
+    async def combat_purchase(self, login, item):
+        return await combat_purchase(login, item)
 
 
 if __name__ == "__main__":

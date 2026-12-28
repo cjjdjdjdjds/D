@@ -98,6 +98,15 @@ static func is_market(item: Dictionary) -> bool:
 	return int(item.get("price", 0)) < 0
 
 
+## Guns with a shop price (not knives, not market items): the list offered after a death.
+static func priced_guns() -> Array:
+	var out: Array = []
+	for item in ITEMS:
+		if int(item.get("price", 0)) > 0 and str(item.get("slot", "")) != "melee":
+			out.append(item)
+	return out
+
+
 static func by_slot(slot: String) -> Array:
 	var out: Array = []
 	for item in ITEMS:

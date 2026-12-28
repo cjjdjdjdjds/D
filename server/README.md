@@ -1,8 +1,8 @@
-# Blox Strike — сервер
+# Ka Strike — сервер
 
 WebSocket-сервер (Python). Хранит аккаунты и профили в Turso.
 
-Файлы: `server.py` (протокол), `store.py` (Turso и локальная память), `test_server.py` (проверка), `requirements.txt`.
+Файлы: `server.py` (протокол и рынок), `match.py` (бой, покупка в бою, награды), `store.py` (Turso и локальная память), `test_server.py` и `test_match.py` (проверки), `requirements.txt`.
 
 ## Запуск на Render (один раз)
 
@@ -24,7 +24,18 @@ WebSocket-сервер (Python). Хранит аккаунты и профили
 | `{"type":"register","login","password","nick"}` | `ok` + `uid`, `nick`, `profile` или `error` (`exists`, `bad_login`, `bad_password`) |
 | `{"type":"login","login","password"}` | `ok` + `uid`, `nick`, `profile` или `error` `bad_credentials` |
 | `{"type":"save","profile":{...}}` | `ok` (нужен вход) |
+| `{"type":"wallet"}` | `ok` + `gold`, `owned`, `equipped` (нужен вход) |
+| `{"type":"buy","item"}` | `ok` + `gold`, `owned` или `error` (`owned`, `no_gold`, `bad_item`) |
+| `{"type":"market_list","item":"m9"}` | `ok` + `listings`: `id`, `nick`, `price`, `mine` (вход не нужен) |
+| `{"type":"market_sell","item","price"}` | `ok` + `listing`, `gold`, `owned`, `equipped` или `error` (`not_owned`, `bad_price`) |
+| `{"type":"market_buy","listing"}` | `ok` + `gold`, `owned`, `equipped` или `error` (`gone`, `own`, `no_gold`, `owned`) |
+| `{"type":"market_cancel","listing"}` | `ok` + `gold`, `owned`, `equipped` или `error` (`gone`, `not_yours`) |
+| `{"type":"combat_buy","item"}` | в бою, только после смерти: `ok` + `item`, `slot`, `gold` или `error` (`not_dead`, `no_gold`, `owned`) |
 | `{"type":"ping"}` | `ok` |
+
+Рынок: продавец отдаёт оружие на время продажи (оно пропадает из инвентаря, пока не продано или не снято).
+Покупка в бою: оружие действует только в этой жизни; при возрождении сервер присылает набор
+только самому игроку (поле `loadout`).
 
 Логин: 3–16 символов (латиница, цифры, `_`). Пароль: 6–72 символа. Почта не нужна. Пароли хранятся как PBKDF2-SHA256 с солью.
 
@@ -32,3 +43,4 @@ WebSocket-сервер (Python). Хранит аккаунты и профили
 
     pip install -r server/requirements.txt
     python server/test_server.py
+    python server/test_match.py
