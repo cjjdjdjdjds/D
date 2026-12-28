@@ -4,6 +4,7 @@ extends CharacterBody3D
 ## Desktop: WASD — move, mouse — look, Space — jump, Shift — sprint,
 ##          LMB — fire (automatic guns: hold; pistols and AWP: click) / slash (knife),
 ##          Q — melee bash, R — reload, F — inspect, 1/2/3 — primary / secondary / knife,
+##          B — all weapons for free (training only),
 ##          Esc — release the mouse (click again to capture).
 ## Mobile:  joystick (move), drag on the right half (look), buttons for
 ##          fire (hold), melee, jump, reload, inspect and switch.
@@ -54,6 +55,9 @@ var _frozen := false
 var _step_dist := 0.0  # metres walked since the last footstep sound
 var _spread := 0.0  # extra cone from shots in a row
 var _kick_up := 0.0  # view kick still to recover (radians)
+var _arsenal: TrainingArsenal = null  # training: the free weapon list (B)
+var _arsenal_layer: CanvasLayer = null
+var _training_loadout := {}  # slot -> weapon id picked in training
 var _kick_side := 0.0
 var _hp_bar: ProgressBar
 var _hp_number: Label
@@ -183,6 +187,35 @@ func respawn_at(pos: Vector3, loadout: Dictionary = {}) -> void:
 	velocity = Vector3.ZERO
 	_rebuild_for_life(loadout)
 	_update_hud()
+
+
+## Training: B opens the list of all weapons, free to try. A pick goes into its slot.
+func _toggle_arsenal() -> void:
+	if _arsenal != null:
+		_close_arsenal()
+		return
+	_arsenal_layer = CanvasLayer.new()
+	_arsenal_layer.layer = 25
+	add_child(_arsenal_layer)
+	_arsenal = TrainingArsenal.new()
+	_arsenal.picked.connect(_on_arsenal_picked)
+	_arsenal.closed.connect(_close_arsenal)
+	_arsenal_layer.add_child(_arsenal)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _close_arsenal() -> void:
+	if _arsenal_layer != null:
+		_arsenal_layer.queue_free()
+	_arsenal = null
+	_arsenal_layer = null
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _on_arsenal_picked(item: Dictionary) -> void:
+	_training_loadout[str(item.get("slot", ""))] = str(item.get("id", ""))
+	_rebuild_for_life(_training_loadout.duplicate())
+	_close_arsenal()
 
 
 ## The guns for this round changed (a purchase in the buy phase): rebuild them, keep the slot.
@@ -368,6 +401,9 @@ func _unhandled_input(event: InputEvent) -> void:
 					_select_slot("primary")
 				KEY_2:
 					_select_slot("secondary")
+				KEY_B:
+					if not Session.in_match() and not _is_mobile:
+						_toggle_arsenal()
 				KEY_3:
 					_select_slot("melee")
 				KEY_ESCAPE:
@@ -375,7 +411,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if not _started or dead or _frozen:
+	if not _started or dead or _frozen or _arsenal != null:
 		return
 	_fire_cooldown = maxf(_fire_cooldown - delta, 0.0)
 	_spread = maxf(_spread - SHOT_CONE_RECOVER * delta, 0.0)
