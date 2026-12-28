@@ -1,21 +1,70 @@
 class_name MarketSection
 extends RefCounted
-## The shop's skins and the market (sales between players), and selling from the inventory.
-## Views are built into the content panel of MainMenu. Market items (price -1 in Catalog)
-## are sold only by players: the shop lists them as skins, the inventory offers "Продать".
+## Skins: the shop's list of market skins, the market view of one skin (sales between
+## players), and the inventory's skin grid with its small menu. Views are built into the
+## content panel of MainMenu.
+## Market items (price -1 in Catalog) are sold only by players, never by the shop.
 
 const SELL_MIN := 1
 const SELL_MAX := 1000000
+## What a slot holds when a skin is taken out of it.
+const DEFAULT_IN_SLOT := {"melee": "knife"}
 
 
-## Shop: the list of skins (market items). Opens the market of one skin.
+## Shop: the skins (market items) as square tiles, six in a row. Opens the market of one skin.
 static func skins(panel: Node, menu: MainMenu) -> void:
-	_label(panel, "Скины", 22)
+	var grid := _grid(panel)
 	for item in Catalog.ITEMS:
 		if not Catalog.is_market(item):
 			continue
-		var b := _button(panel, "%s — продажи игроков" % item["name"], true)
-		b.pressed.connect(menu.open_market.bind(str(item["id"])))
+		_tile(grid, item, menu.open_market.bind(str(item["id"])))
+
+
+## One square tile: a white frame, the 3D preview on top and the name under it (like the mock-up).
+static func _tile(parent: Node, item: Dictionary, pressed: Callable) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(124, 136)
+	b.text = ""
+	b.add_theme_stylebox_override("normal", _frame(Color(0.10, 0.10, 0.12)))
+	b.add_theme_stylebox_override("hover", _frame(Color(0.16, 0.16, 0.19)))
+	b.add_theme_stylebox_override("pressed", _frame(Color(0.22, 0.22, 0.26)))
+	b.add_theme_stylebox_override("focus", _frame(Color(0.10, 0.10, 0.12)))
+	parent.add_child(b)
+	b.pressed.connect(pressed)
+	var box := VBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_theme_constant_override("separation", 2)
+	b.add_child(box)
+	var preview := ItemPreview.new()
+	preview.setup(str(item.get("model", "")), Vector2(112, 92))
+	box.add_child(preview)
+	var name_label := _label(box, str(item.get("name", "")), 14)
+	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return b
+
+
+static func _frame(bg: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.set_border_width_all(2)
+	sb.border_color = Color.WHITE
+	sb.set_corner_radius_all(10)
+	sb.content_margin_left = 6
+	sb.content_margin_right = 6
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 6
+	return sb
+
+
+static func _grid(panel: Node) -> GridContainer:
+	var grid := GridContainer.new()
+	grid.columns = 6
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	panel.add_child(grid)
+	return grid
 
 
 ## Market view of one skin: preview and name on the left, sales of players on the right.
@@ -32,14 +81,12 @@ static func market_body(panel: Node, menu: MainMenu, item_id: String) -> void:
 	preview.setup(str(item.get("model", "")))
 	left.add_child(preview)
 	_label(left, str(item.get("name", "")), 24)
-	_label(left, "Цену задают игроки", 15)
 	_button(left, "Назад", true).pressed.connect(menu.back_to_section)
 
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.add_theme_constant_override("separation", 10)
 	row.add_child(right)
-	_label(right, "Продажи игроков", 22)
 	var status := _label(right, "Загрузка…", 16)
 	var list := VBoxContainer.new()
 	list.add_theme_constant_override("separation", 8)
@@ -103,26 +150,51 @@ static func _on_trade(reply: Dictionary, item_id: String, menu: MainMenu, status
 		status.text = str(reply.get("message", "Не получилось."))
 
 
-## Inventory: the item menu of a market item. "В руки", "Продать" above "Отмена".
-static func item_body(panel: Node, menu: MainMenu, item_id: String) -> void:
+## Inventory: the owned skins as square tiles. Pressing one opens a small menu under the grid:
+## "Применить" (or "Снять" when it is in hand) and "Рынок" (the market of this skin).
+static func inventory_skins(panel: Node, menu: MainMenu) -> void:
+	var owned: Array = []
+	for item in Catalog.ITEMS:
+		if Catalog.is_market(item) and SaveData.owns(str(item["id"])):
+			owned.append(item)
+	if owned.is_empty():
+		_label(panel, "Скинов пока нет.", 18)
+		return
+	var grid := _grid(panel)
+	var detail := VBoxContainer.new()
+	detail.add_theme_constant_override("separation", 10)
+	panel.add_child(detail)
+	for item in owned:
+		_tile(grid, item, _select_skin.bind(str(item["id"]), detail, menu))
+
+
+static func _select_skin(item_id: String, detail: VBoxContainer, menu: MainMenu) -> void:
+	var was_open := str(detail.get_meta("skin", "")) == item_id
+	for child in detail.get_children():
+		child.queue_free()
+	detail.set_meta("skin", "" if was_open else item_id)
+	if was_open:
+		return
 	var item := Catalog.get_item(item_id)
-	var preview := ItemPreview.new()
-	preview.setup(str(item.get("model", "")))
-	panel.add_child(preview)
-	_label(panel, str(item.get("name", "")), 24)
 	var equipped: Dictionary = SaveData.get_value("equipped", {})
 	var in_hand: bool = equipped.get(str(item.get("slot", "")), "") == item_id
-	if not in_hand:
-		_button(panel, "В руки", true).pressed.connect(_equip.bind(item, menu))
-	var owned := SaveData.owns(item_id)
-	var sell := _button(panel, "Продать", owned)
-	sell.pressed.connect(menu.open_view.bind(str(item.get("name", "")),
-			MarketSection.sell_body.bind(menu, item_id)))
-	_button(panel, "Отмена", true).pressed.connect(menu.back_to_section)
+	_label(detail, str(item.get("name", "")), 20)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	detail.add_child(row)
+	var apply := _button(row, "Снять" if in_hand else "Применить", true)
+	apply.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	apply.pressed.connect(_toggle_hand.bind(item, in_hand, menu))
+	var market := _button(row, "Рынок", true)
+	market.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	market.pressed.connect(menu.open_market.bind(item_id))
 
 
-static func _equip(item: Dictionary, menu: MainMenu) -> void:
-	SaveData.equip(str(item.get("slot", "")), str(item.get("id", "")))
+## Puts the skin in its slot, or takes it out (the slot falls back to its default item).
+static func _toggle_hand(item: Dictionary, in_hand: bool, menu: MainMenu) -> void:
+	var slot := str(item.get("slot", ""))
+	var id := str(item.get("id", ""))
+	SaveData.equip(slot, DEFAULT_IN_SLOT.get(slot, "") if in_hand else id)
 	menu.back_to_section()
 
 
