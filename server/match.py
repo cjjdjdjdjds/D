@@ -14,8 +14,9 @@ KILLS_TO_WIN = 15
 TIME_LIMIT = 300.0
 RESPAWN_DELAY = 3.0
 MAX_HP = 100
-KILL_GOLD = 100
-WIN_GOLD = 500
+KILL_GOLD = 300
+WIN_GOLD_MIN = 10
+WIN_GOLD_MAX = 15
 MAX_HITS_PER_SEC = 8
 DUEL_KILLS_TO_WIN = 10
 MODE_SIZE = {"team": 4, "duel": 2}  # players per room
@@ -175,7 +176,8 @@ class Room:
             task.cancel()
         results = []
         for p in self.players.values():
-            reward = p.kills * KILL_GOLD + (WIN_GOLD if p.team == winner else 0)
+            win = random.randint(WIN_GOLD_MIN, WIN_GOLD_MAX) if p.team == winner else 0
+            reward = p.kills * KILL_GOLD + win
             gold = await self.server.grant_gold(p.login, reward)
             results.append({"uid": p.uid, "nick": p.nick, "team": p.team, "kills": p.kills,
                             "deaths": p.deaths, "reward": reward, "gold": gold})

@@ -150,6 +150,10 @@ func _build_hud() -> void:
 	_hud_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_hud_label.add_theme_font_size_override("font_size", 22)
 	layer.add_child(_hud_label)
+	var crosshair := Crosshair.new()
+	crosshair.set_anchors_preset(Control.PRESET_FULL_RECT)
+	crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(crosshair)
 
 
 func _on_play_requested(main_menu: Control) -> void:

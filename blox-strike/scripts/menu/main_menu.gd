@@ -241,6 +241,53 @@ func _section_settings() -> void:
 	vol.custom_minimum_size = Vector2(0, 36)
 	vol.value_changed.connect(_on_setting_changed.bind("volume"))
 	_panel.add_child(vol)
+	_section_crosshair()
+
+
+func _section_crosshair() -> void:
+	_text("Прицел", 22)
+	var preview := Crosshair.new()
+	preview.preview = true
+	preview.custom_minimum_size = Vector2(220, 220)
+	_panel.add_child(preview)
+	var cfg := Crosshair.config()
+	var style := OptionButton.new()
+	for name in Crosshair.STYLE_NAMES:
+		style.add_item(name)
+	style.select(int(cfg["style"]))
+	style.item_selected.connect(_on_crosshair_changed.bind("style", preview))
+	_panel.add_child(style)
+	var color := OptionButton.new()
+	for name in Crosshair.COLOR_NAMES:
+		color.add_item(name)
+	color.select(int(cfg["color"]))
+	color.item_selected.connect(_on_crosshair_changed.bind("color", preview))
+	_panel.add_child(color)
+	_crosshair_slider("Размер", "size", 2, 20, cfg, preview)
+	_crosshair_slider("Отступ от центра", "gap", 0, 20, cfg, preview)
+	_crosshair_slider("Толщина", "thick", 1, 6, cfg, preview)
+
+
+func _crosshair_slider(title: String, key: String, lo: float, hi: float, cfg: Dictionary,
+		preview: Control) -> void:
+	_text(title, 16)
+	var slider := HSlider.new()
+	slider.min_value = lo
+	slider.max_value = hi
+	slider.step = 1.0
+	slider.value = float(cfg[key])
+	slider.custom_minimum_size = Vector2(0, 36)
+	slider.value_changed.connect(_on_crosshair_changed.bind(key, preview))
+	_panel.add_child(slider)
+
+
+func _on_crosshair_changed(value: float, key: String, preview: Control) -> void:
+	var s: Dictionary = SaveData.get_value("settings", {})
+	var c: Dictionary = (s.get("crosshair", {}) as Dictionary).duplicate()
+	c[key] = int(value)
+	s["crosshair"] = c
+	SaveData.set_value("settings", s)
+	preview.queue_redraw()
 
 
 func _on_setting_changed(value: float, key: String) -> void:
