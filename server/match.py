@@ -19,6 +19,9 @@ TIME_LIMIT = 300.0
 RESPAWN_DELAY = 3.0
 MAX_HP = 100
 KILL_GOLD = 300
+# Money in a match buys guns for that life only (the gold stays on the account). Like CS2 it
+# starts at 800 and every kill pays the same amount as the gold reward above.
+START_MONEY = 800
 # Kill reward as in CS2: AWP pays 100, knife and M9 pay 1500, everything else 300.
 KILL_GOLD_BY_WEAPON = {"awp": 100, "knife": 1500, "m9": 1500}
 WIN_GOLD_MIN = 10
@@ -49,6 +52,7 @@ class Player:
         self.alive = True
         self.kills = 0
         self.kill_gold = 0
+        self.money = START_MONEY
         self.deaths = 0
         self.spawn = 0
         self.connected = True
@@ -93,7 +97,7 @@ class Room:
         for p in self.players.values():
             await self._send(p, {"type": "match_start", "room": self.id, "map": MAP, "mode": self.mode,
                                  "you": p.uid, "team": p.team, "spawn": SPAWNS[p.team][p.spawn],
-                                 "hp": MAX_HP, "players": roster,
+                                 "hp": MAX_HP, "players": roster, "money": START_MONEY,
                                  "kills_to_win": self.kills_to_win, "time_limit": TIME_LIMIT})
         self.timer_task = asyncio.create_task(self._timer())
 
@@ -122,16 +126,22 @@ class Room:
                               "yaw": float(yaw), "pitch": float(pitch)}, exclude=p)
 
     async def handle_combat_buy(self, p, msg):
-        """Buys a gun while the player is dead (before the respawn). Returns the reply dict."""
+        """Buys a gun with the match money while the player is dead (before the respawn)."""
         if not self.active:
             return {"type": "error", "code": "not_active", "message": "Матч уже закончился"}
         if p.alive:
             return {"type": "error", "code": "not_dead",
                     "message": "Покупка открыта только после смерти, до возрождения"}
-        reply = await self.server.combat_purchase(p.login, str(msg.get("item", "")))
-        if reply.get("type") == "ok":
-            p.bought[reply["slot"]] = reply["item"]
-        return reply
+        check = await self.server.combat_check(p.login, str(msg.get("item", "")))
+        if check.get("type") != "ok":
+            return check
+        # no await between the money check and the payment: two buys cannot overspend
+        if p.money < check["price"]:
+            return {"type": "error", "code": "no_money", "message": "Не хватает денег"}
+        p.money -= check["price"]
+        p.bought[check["slot"]] = check["item"]
+        return {"type": "ok", "action": "combat_buy", "item": check["item"],
+                "slot": check["slot"], "money": p.money}
 
     async def handle_hit(self, attacker, msg):
         if not self.active or not attacker.alive:
@@ -159,7 +169,11 @@ class Room:
         victim.bought = {}  # the guns of the last life are gone; buying opens now
         if killer.team != victim.team:
             killer.kills += 1
-            killer.kill_gold += KILL_GOLD_BY_WEAPON.get(weapon, KILL_GOLD)
+            reward = KILL_GOLD_BY_WEAPON.get(weapon, KILL_GOLD)
+            killer.kill_gold += reward
+            killer.money += reward
+            if killer.connected:
+                await self._send(killer, {"type": "money", "money": killer.money})
         await self.broadcast({"type": "death", "victim": victim.uid, "killer": killer.uid,
                               "kills": {p.uid: p.kills for p in self.players.values()}})
         totals = self._team_kills()
@@ -180,8 +194,11 @@ class Room:
         msg = {"type": "respawn", "uid": victim.uid, "pos": spawn, "hp": MAX_HP}
         for q in list(self.players.values()):
             if q.connected:
-                # Bought guns are private: only the owner gets them in the respawn message
-                await self._send(q, dict(msg, loadout=dict(victim.bought)) if q is victim else msg)
+                # Bought guns and money are private: only the owner gets them
+                if q is victim:
+                    await self._send(q, dict(msg, loadout=dict(victim.bought), money=victim.money))
+                else:
+                    await self._send(q, msg)
 
     async def handle_drop(self, p):
         p.connected = False

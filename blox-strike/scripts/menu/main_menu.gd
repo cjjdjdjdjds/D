@@ -235,6 +235,34 @@ func _section_settings() -> void:
 	vol.value_changed.connect(_on_setting_changed.bind("volume"))
 	_panel.add_child(vol)
 	_section_crosshair()
+	_section_arms()
+
+
+## Arms: position X, Y, Z (metres) with a live preview of the view in the game.
+func _section_arms() -> void:
+	_text("Руки", 22)
+	var preview := Arms.preview(Vector2(260, 200))
+	_panel.add_child(preview)
+	var a: Dictionary = (SaveData.get_value("settings", {}) as Dictionary).get("arms", {})
+	for axis in ["x", "y", "z"]:
+		_text("Положение %s" % axis.to_upper(), 16)
+		var slider := HSlider.new()
+		slider.min_value = -Arms.RANGE
+		slider.max_value = Arms.RANGE
+		slider.step = 0.01
+		slider.value = float(a.get(axis, 0.0))
+		slider.custom_minimum_size = Vector2(0, 36)
+		slider.value_changed.connect(_on_arms_changed.bind(axis, preview))
+		_panel.add_child(slider)
+
+
+func _on_arms_changed(value: float, axis: String, preview: SubViewportContainer) -> void:
+	var s: Dictionary = SaveData.get_value("settings", {})
+	var a: Dictionary = (s.get("arms", {}) as Dictionary).duplicate()
+	a[axis] = snappedf(value, 0.01)
+	s["arms"] = a
+	SaveData.set_value("settings", s)
+	Arms.update_preview(preview)
 
 
 func _section_crosshair() -> void:

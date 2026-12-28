@@ -229,22 +229,16 @@ async def handle_buy(conn, msg):
     return ok("buy", gold=profile["gold"], owned=owned)
 
 
-async def combat_purchase(login, item):
-    """Buys a gun for the current match (called by the room). Gold is spent now."""
+async def combat_check(login, item):
+    """Checks that a gun can be bought in a match: a priced gun the account does not own.
+    Nothing is spent here: the room pays with the match money."""
     slot, price = WEAPON_SLOT.get(item), PRICES.get(item)
     if slot is None or price is None:
         return {"type": "error", "code": "bad_item", "message": "Этот предмет нельзя купить в бою"}
-    async with lock_for(login):
-        user = await asyncio.to_thread(store.get_user, login)
-        profile = user["profile"]
-        if item in profile.get("owned", []):
-            return {"type": "error", "code": "owned", "message": "Это оружие уже есть в инвентаре"}
-        gold = int(profile.get("gold", 0))
-        if gold < price:
-            return {"type": "error", "code": "no_gold", "message": "Не хватает голды"}
-        profile["gold"] = gold - price
-        await asyncio.to_thread(store.save_profile, login, profile)
-    return {"type": "ok", "action": "combat_buy", "item": item, "slot": slot, "gold": profile["gold"]}
+    user = await asyncio.to_thread(store.get_user, login)
+    if item in user["profile"].get("owned", []):
+        return {"type": "error", "code": "owned", "message": "Это оружие уже есть в инвентаре"}
+    return {"type": "ok", "item": item, "slot": slot, "price": price}
 
 
 def _market_item(msg):
@@ -449,8 +443,8 @@ class _ServerView:
     async def grant_gold(self, login, amount):
         return await grant_gold(login, amount)
 
-    async def combat_purchase(self, login, item):
-        return await combat_purchase(login, item)
+    async def combat_check(self, login, item):
+        return await combat_check(login, item)
 
 
 if __name__ == "__main__":

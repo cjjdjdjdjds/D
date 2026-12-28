@@ -17,6 +17,13 @@ const MOUSE_SENS := 0.0022
 const MAX_LOOK_PER_FRAME := 60.0
 const FIRE_RANGE := 120.0
 const MELEE_RANGE := 1.8
+# Bullets leave the centre of the crosshair: a small base cone plus a cone that grows while
+# the trigger is held and shrinks again when it is not (radians).
+const BASE_CONE := 0.006
+const SPREAD_PER_SHOT := 0.03
+const SPREAD_MAX := 0.1
+const SPREAD_RECOVER := 0.12  # per second
+const SPREAD_PX_PER_RAD := 300.0  # how far the crosshair opens for the same spread
 
 var weapons: Array[WeaponAnimator] = []
 var hp := 100
@@ -35,6 +42,12 @@ var _fire_cooldown := 0.0
 var _hud_label: Label
 var _frozen := false
 var _step_dist := 0.0  # metres walked since the last footstep sound
+var _spread := 0.0
+var _hp_bar: ProgressBar
+var _hp_number: Label
+var _money_label: Label
+var _damage_arc: DamageArc
+var _crosshair: Crosshair
 
 @onready var camera: Camera3D = $Camera3D
 @onready var _viewmodel: Node3D = $Camera3D/Viewmodel
@@ -73,6 +86,7 @@ func _build_loadout(overrides: Dictionary = {}) -> void:
 	for child in _viewmodel.get_children():
 		_viewmodel.remove_child(child)
 		child.queue_free()
+	_viewmodel.add_child(Arms.build())
 	weapons.clear()
 	_slots.clear()
 	_slot_index.clear()
@@ -125,6 +139,20 @@ func set_hp(value: int) -> void:
 	_update_hud()
 
 
+## Money for buying in the match (kills pay it, see the server). Shown on the left.
+func set_money(value: int) -> void:
+	if _money_label != null:
+		_money_label.text = "$ %d" % value
+
+
+## Red arc towards the shooter. world_pos: where the shooter stands.
+func show_damage_from(world_pos: Vector3) -> void:
+	if _damage_arc == null:
+		return
+	var local := global_transform.affine_inverse() * world_pos
+	_damage_arc.show_from(atan2(local.x, -local.z))
+
+
 func die() -> void:
 	dead = true
 	hp = 0
@@ -136,6 +164,7 @@ func die() -> void:
 func respawn_at(pos: Vector3, loadout: Dictionary = {}) -> void:
 	dead = false
 	hp = 100
+	_spread = 0.0
 	global_position = pos
 	velocity = Vector3.ZERO
 	_rebuild_for_life(loadout)
@@ -178,10 +207,70 @@ func _build_hud() -> void:
 	_hud_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_hud_label.add_theme_font_size_override("font_size", 22)
 	layer.add_child(_hud_label)
-	var crosshair := Crosshair.new()
-	crosshair.set_anchors_preset(Control.PRESET_FULL_RECT)
-	crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_child(crosshair)
+	_build_hp_bar(layer)
+	_money_label = Label.new()
+	_money_label.anchor_top = 0.5
+	_money_label.anchor_bottom = 0.5
+	_money_label.offset_left = 16.0
+	_money_label.offset_right = 260.0
+	_money_label.offset_top = -24.0
+	_money_label.offset_bottom = 24.0
+	_money_label.add_theme_font_size_override("font_size", 28)
+	_money_label.add_theme_color_override("font_color", Color(0.55, 1.0, 0.55))
+	_money_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	_money_label.add_theme_constant_override("outline_size", 6)
+	_money_label.visible = Session.in_match()
+	layer.add_child(_money_label)
+	_damage_arc = DamageArc.new()
+	layer.add_child(_damage_arc)
+	_crosshair = Crosshair.new()
+	_crosshair.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(_crosshair)
+	_update_hp()
+
+
+## Health bar at the bottom centre: a red fill with the number on top.
+func _build_hp_bar(layer: CanvasLayer) -> void:
+	_hp_bar = ProgressBar.new()
+	_hp_bar.min_value = 0
+	_hp_bar.max_value = 100
+	_hp_bar.step = 1
+	_hp_bar.show_percentage = false
+	_hp_bar.anchor_left = 0.5
+	_hp_bar.anchor_right = 0.5
+	_hp_bar.anchor_top = 1.0
+	_hp_bar.anchor_bottom = 1.0
+	_hp_bar.offset_left = -150.0
+	_hp_bar.offset_right = 150.0
+	_hp_bar.offset_top = -60.0
+	_hp_bar.offset_bottom = -20.0
+	var back := StyleBoxFlat.new()
+	back.bg_color = Color(0.05, 0.05, 0.06, 0.8)
+	back.set_corner_radius_all(10)
+	_hp_bar.add_theme_stylebox_override("background", back)
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Color(0.86, 0.16, 0.18)
+	fill.set_corner_radius_all(10)
+	_hp_bar.add_theme_stylebox_override("fill", fill)
+	layer.add_child(_hp_bar)
+	_hp_number = Label.new()
+	_hp_number.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hp_number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hp_number.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_hp_number.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hp_number.add_theme_font_size_override("font_size", 22)
+	_hp_number.add_theme_constant_override("outline_size", 6)
+	_hp_number.add_theme_color_override("font_outline_color", Color.BLACK)
+	_hp_bar.add_child(_hp_number)
+
+
+func _update_hp() -> void:
+	if _hp_bar == null:
+		return
+	var shown := 0 if dead else clampi(hp, 0, 100)
+	_hp_bar.value = shown
+	_hp_number.text = str(shown)
 
 
 func _on_play_requested(main_menu: Control) -> void:
@@ -270,6 +359,9 @@ func _physics_process(delta: float) -> void:
 	if not _started or dead or _frozen:
 		return
 	_fire_cooldown = maxf(_fire_cooldown - delta, 0.0)
+	_spread = maxf(_spread - SPREAD_RECOVER * delta, 0.0)
+	if _crosshair != null:
+		_crosshair.spread_px = _spread * SPREAD_PX_PER_RAD
 	if _reload_left > 0.0:
 		_reload_left -= delta
 		if _reload_left <= 0.0:
@@ -351,6 +443,7 @@ func _fire() -> void:
 		return
 	s["ammo"] = int(s["ammo"]) - 1
 	_fire_cooldown = float(s["interval"])
+	_spread = minf(_spread + SPREAD_PER_SHOT, SPREAD_MAX)
 	_weapon().play_fire()
 	Sfx.gunshot()
 	_shoot(FIRE_RANGE, true)
@@ -382,7 +475,14 @@ func _shoot(max_dist: float, show_tracer: bool) -> void:
 	var cam_basis := camera.global_transform.basis
 	var forward := -cam_basis.z
 	var from := camera.global_position
-	var to := from + forward * max_dist
+	var dir := forward
+	if show_tracer:
+		# a random point in a cone around the crosshair: the bullet does not fly exactly to it
+		var cone := BASE_CONE + _spread
+		var r := sqrt(randf()) * cone
+		var a := randf() * TAU
+		dir = (forward + cam_basis.x * (r * cos(a)) + cam_basis.y * (r * sin(a))).normalized()
+	var to := from + dir * max_dist
 	var query := PhysicsRayQueryParameters3D.create(from, to)
 	query.exclude = [get_rid()]
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
@@ -464,6 +564,7 @@ func _select(i: int) -> void:
 
 
 func _update_hud() -> void:
+	_update_hp()
 	if _hud_label == null or _slots.is_empty():
 		return
 	var s: Dictionary = _slots[_current]
@@ -471,7 +572,5 @@ func _update_hud() -> void:
 	if not bool(s["melee"]):
 		var status := "  перезарядка..." if _reload_left > 0.0 else ""
 		weapon_line = "%s   %d / %d%s" % [s["name"], int(s["ammo"]), int(s["mag"]), status]
-	var top := ""
-	if Session.in_match():
-		top = "ВЫ ПОГИБЛИ" if dead else "HP %d" % hp
+	var top := "ВЫ ПОГИБЛИ" if dead and Session.in_match() else ""
 	_hud_label.text = weapon_line if top == "" else top + "\n" + weapon_line
