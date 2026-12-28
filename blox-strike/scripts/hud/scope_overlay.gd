@@ -1,18 +1,19 @@
 class_name ScopeOverlay
 extends Control
-## AWP scope: black around a circle and a thin crosshair. Shown only while the
-## right mouse button is held with the AWP in hand (PC only).
+## AWP scope: big black bars on the left and right, a soft dark corner vignette and a
+## thin crosshair in the centre. Shown only while the right mouse button is held with
+## the AWP in hand (PC only).
 
 const SHADER := """
 shader_type canvas_item;
-uniform float radius = 0.34;
+uniform float half_width = 0.36;
 void fragment() {
 	vec2 p = (SCREEN_UV - vec2(0.5)) * vec2(SCREEN_PIXEL_SIZE.y / SCREEN_PIXEL_SIZE.x, 1.0);
-	float d = length(p);
-	COLOR = vec4(0.0, 0.0, 0.0, smoothstep(radius, radius + 0.004, d));
+	float side = smoothstep(half_width, half_width + 0.06, abs(p.x));
+	float corner = smoothstep(0.45, 0.85, length(p)) * 0.6;
+	COLOR = vec4(0.0, 0.0, 0.0, clamp(max(side, corner), 0.0, 1.0));
 }
 """
-const RADIUS := 0.34  # circle radius as a fraction of the screen height
 
 
 func _ready() -> void:
@@ -26,19 +27,25 @@ func _ready() -> void:
 	sh.code = SHADER
 	var mat := ShaderMaterial.new()
 	mat.shader = sh
-	mat.set_shader_parameter("radius", RADIUS)
 	shade.material = mat
 	add_child(shade)
 	resized.connect(queue_redraw)
 
 
 func _draw() -> void:
+	# centre crosshair: thin lines with a gap, black outline for contrast on bright walls
 	var c := size * 0.5
-	var r := size.y * RADIUS
-	var line := Color(0.0, 0.0, 0.0, 0.9)
-	draw_arc(c, r, 0.0, TAU, 96, line, 2.0)
-	draw_line(Vector2(c.x - r, c.y), Vector2(c.x + r, c.y), line, 1.5)
-	draw_line(Vector2(c.x, c.y - r), Vector2(c.x, c.y + r), line, 1.5)
-	# a short centre line, leaving a gap in the middle
-	draw_line(Vector2(c.x - 6.0, c.y), Vector2(c.x + 6.0, c.y), Color.WHITE, 1.0)
-	draw_line(Vector2(c.x, c.y - 6.0), Vector2(c.x, c.y + 6.0), Color.WHITE, 1.0)
+	var gap := 6.0
+	var reach := size.y * 0.06
+	var outline := Color.BLACK
+	var fill := Color(0.85, 1.0, 0.85)
+	var arms := [
+		[Vector2(-reach, 0), Vector2(-gap, 0)],
+		[Vector2(gap, 0), Vector2(reach, 0)],
+		[Vector2(0, -reach), Vector2(0, -gap)],
+		[Vector2(0, gap), Vector2(0, reach)],
+	]
+	for arm in arms:
+		draw_line(c + arm[0], c + arm[1], outline, 3.0)
+		draw_line(c + arm[0], c + arm[1], fill, 1.0)
+	draw_circle(c, 1.5, fill)
