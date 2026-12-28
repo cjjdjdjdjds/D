@@ -25,6 +25,8 @@ const BASE_ROT_KNIFE := Vector3(1.1, -0.15, 0.0)
 
 ## rifle and pistol use the firearm clips (reload, fire, attack); knife uses the blade clips.
 @export_enum("rifle", "pistol", "knife") var kind := "rifle"
+## Knife skins (M9): the blade spins once fast while it is drawn.
+@export var spin_on_draw := false
 var _player: AnimationPlayer
 var _pivot: Node3D
 var _magazine: Node3D
@@ -139,7 +141,14 @@ func _build_draw() -> void:
 	_key(anim, p_pos, 0.0, low_pos)
 	_key(anim, p_pos, 0.5, _base_pos)
 	_key(anim, p_rot, 0.0, low_rot)
-	_key(anim, p_rot, 0.5, _base_rot)
+	if spin_on_draw:
+		# one full turn around the blade (-Z) in 0.25 s, then it settles
+		var spun := _base_rot + Vector3(0.0, 0.0, TAU)
+		_key(anim, p_rot, 0.25, spun)
+		_key(anim, p_rot, 0.5, spun)
+		_key(anim, p_pos, 0.25, _base_pos)
+	else:
+		_key(anim, p_rot, 0.5, _base_rot)
 	_register(anim, "draw")
 
 
