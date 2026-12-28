@@ -54,26 +54,25 @@ func schedule_sync() -> void:
 
 func _process(delta: float) -> void:
 	_tick_sync(delta)
-	if _queue.is_empty() and _waiting.is_empty():
-		return
 	for e in _queue:
 		e["t"] += delta
 	for e in _waiting:
 		e["t"] += delta
 	_check_timeouts()
-	if _queue.is_empty() and _waiting.is_empty():
-		return
 	if _ws == null:
+		if _queue.is_empty() and _waiting.is_empty():
+			return
 		_retry_in -= delta
 		if _retry_in > 0.0:
 			return
 		_ws = WebSocketPeer.new()
 		_ws.connect_to_url(URL)
+	# Poll every frame: match events (positions, hits, deaths) arrive without a request
 	_ws.poll()
 	var state := _ws.get_ready_state()
 	if state == WebSocketPeer.STATE_OPEN:
 		_send_queue()
-		_read_replies()
+		_read_packets()
 	elif state == WebSocketPeer.STATE_CLOSED:
 		# Connection failed or dropped: resend unanswered requests after a pause
 		_ws = null

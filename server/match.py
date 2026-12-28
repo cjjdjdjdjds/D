@@ -17,6 +17,8 @@ MAX_HP = 100
 KILL_GOLD = 100
 WIN_GOLD = 500
 MAX_HITS_PER_SEC = 8
+DUEL_KILLS_TO_WIN = 10
+MODE_SIZE = {"team": 4, "duel": 2}  # players per room
 MAP = "warehouse"
 
 # Damage per weapon id. The server uses this table, not the client's number.
@@ -46,16 +48,19 @@ class Player:
 
 
 class Room:
-    def __init__(self, server, conns):
+    def __init__(self, server, conns, mode="team"):
         self.server = server
         self.id = secrets.token_hex(3)
+        self.mode = mode
+        self.kills_to_win = DUEL_KILLS_TO_WIN if mode == "duel" else KILLS_TO_WIN
+        size = len(conns) // 2
         shuffled = list(conns)
         random.shuffle(shuffled)
         self.players = {}
         for i, conn in enumerate(shuffled):
-            team = 0 if i < TEAM_SIZE else 1
+            team = 0 if i < size else 1
             p = Player(conn, team)
-            p.spawn = i % TEAM_SIZE
+            p.spawn = i % size
             self.players[p.uid] = p
             conn.room = self
         self.active = False
@@ -77,10 +82,10 @@ class Room:
         self.active = True
         roster = [{"uid": p.uid, "nick": p.nick, "team": p.team} for p in self.players.values()]
         for p in self.players.values():
-            await self._send(p, {"type": "match_start", "room": self.id, "map": MAP,
+            await self._send(p, {"type": "match_start", "room": self.id, "map": MAP, "mode": self.mode,
                                  "you": p.uid, "team": p.team, "spawn": SPAWNS[p.team][p.spawn],
                                  "hp": MAX_HP, "players": roster,
-                                 "kills_to_win": KILLS_TO_WIN, "time_limit": TIME_LIMIT})
+                                 "kills_to_win": self.kills_to_win, "time_limit": TIME_LIMIT})
         self.timer_task = asyncio.create_task(self._timer())
 
     async def _timer(self):
@@ -135,7 +140,7 @@ class Room:
         await self.broadcast({"type": "death", "victim": victim.uid, "killer": killer.uid,
                               "kills": {p.uid: p.kills for p in self.players.values()}})
         totals = self._team_kills()
-        if max(totals) >= KILLS_TO_WIN:
+        if max(totals) >= self.kills_to_win:
             await self.finish(0 if totals[0] > totals[1] else 1)
             return
         task = asyncio.create_task(self._respawn(victim))
@@ -183,34 +188,46 @@ class Room:
 
 
 class Matchmaker:
-    """Collects players into groups of 4 and starts a room for each group."""
+    """Collects players into rooms: 4 for team 2 on 2, 2 for a 1 on 1 duel."""
 
     def __init__(self, server):
         self.server = server
-        self.queue = []
+        self.queues = {mode: [] for mode in MODE_SIZE}
 
-    async def join(self, conn):
-        if conn in self.queue:
+    def _mode_of(self, conn):
+        for mode, q in self.queues.items():
+            if conn in q:
+                return mode
+        return None
+
+    async def join(self, conn, mode="team"):
+        if mode not in MODE_SIZE:
+            mode = "team"
+        if self._mode_of(conn) is not None:
             return
-        self.queue.append(conn)
-        await self._notify()
-        if len(self.queue) >= TEAM_SIZE * 2:
-            group, self.queue = self.queue[:TEAM_SIZE * 2], self.queue[TEAM_SIZE * 2:]
-            room = Room(self.server, group)
+        q = self.queues[mode]
+        q.append(conn)
+        await self._notify(mode)
+        need = MODE_SIZE[mode]
+        if len(q) >= need:
+            group, self.queues[mode] = q[:need], q[need:]
+            room = Room(self.server, group, mode)
             self.server.rooms[room.id] = room
             await room.start()
-            await self._notify()
+            await self._notify(mode)
 
     async def leave(self, conn):
-        if conn in self.queue:
-            self.queue.remove(conn)
-            await self._notify()
+        mode = self._mode_of(conn)
+        if mode is not None:
+            self.queues[mode].remove(conn)
+            await self._notify(mode)
 
-    async def _notify(self):
-        for i, conn in enumerate(self.queue):
+    async def _notify(self, mode):
+        q = self.queues[mode]
+        for i, conn in enumerate(q):
             try:
-                await conn.ws.send(_dump({"type": "queued", "count": len(self.queue),
-                                          "need": TEAM_SIZE * 2, "position": i + 1}))
+                await conn.ws.send(_dump({"type": "queued", "count": len(q),
+                                          "need": MODE_SIZE[mode], "position": i + 1}))
             except Exception:
                 pass
 
