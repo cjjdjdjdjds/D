@@ -49,6 +49,7 @@ func _ready() -> void:
 	layer.add_child(_result)
 	_buy = BuyMenu.new()
 	layer.add_child(_buy)
+	_set_money(int(info.get("money", 0)))  # the start money of the match
 
 	var index := 0
 	for p in info.get("players", []):
@@ -105,6 +106,11 @@ func _on_event(msg: Dictionary) -> void:
 		"hit":
 			if str(msg.get("target", "")) == _me and _player != null:
 				_player.set_hp(int(msg.get("hp", 0)))
+				var attacker := str(msg.get("attacker", ""))
+				if _remotes.has(attacker):
+					_player.show_damage_from(_remotes[attacker].global_position)
+		"money":
+			_set_money(int(msg.get("money", 0)))
 		"death":
 			_on_death(msg)
 		"respawn":
@@ -143,6 +149,8 @@ func _on_respawn(msg: Dictionary) -> void:
 	if uid == _me and _player != null:
 		_buy.close()
 		_player.respawn_at(at, msg.get("loadout", {}))
+		if msg.has("money"):
+			_set_money(int(msg["money"]))
 		if not _player.uses_touch():
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	elif _remotes.has(uid):
@@ -150,6 +158,25 @@ func _on_respawn(msg: Dictionary) -> void:
 		remote.visible = true
 		remote.global_position = at
 		remote.set_state(at, 0.0)
+
+
+func _set_money(value: int) -> void:
+	_buy.set_money(value)
+	if _player != null:
+		_player.set_money(value)
+
+
+## B toggles the buy panel while the window lasts (after a death, until the respawn).
+func _unhandled_input(event: InputEvent) -> void:
+	if _player == null or _ended or not (event is InputEventKey):
+		return
+	var k := event as InputEventKey
+	if not (k.pressed and not k.echo and k.keycode == KEY_B and bool(_player.get("dead"))):
+		return
+	_buy.toggle()
+	if not _player.uses_touch():
+		# the buy buttons need the pointer; hiding the panel gives the mouse back to the game
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if _buy.visible else Input.MOUSE_MODE_CAPTURED
 
 
 func _on_match_end(msg: Dictionary) -> void:

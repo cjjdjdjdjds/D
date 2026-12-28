@@ -2,25 +2,26 @@ class_name Sfx
 extends RefCounted
 ## One-shot sound effects (CC0 clips, see sounds/CREDITS.md). Volume comes from Settings.
 
+# Preloaded: the clips are part of the export, and a missing one fails the build, not the sound.
 const GUNSHOTS := [
-	"res://sounds/weapons/gunshot_1.mp3",
-	"res://sounds/weapons/gunshot_2.mp3",
-	"res://sounds/weapons/gunshot_3.mp3",
-	"res://sounds/weapons/gunshot_4.mp3",
+	preload("res://sounds/weapons/gunshot_1.mp3"),
+	preload("res://sounds/weapons/gunshot_2.mp3"),
+	preload("res://sounds/weapons/gunshot_3.mp3"),
+	preload("res://sounds/weapons/gunshot_4.mp3"),
 ]
 const RELOADS := [
-	"res://sounds/weapons/reload_1.mp3",
-	"res://sounds/weapons/reload_2.mp3",
-	"res://sounds/weapons/reload_3.mp3",
-	"res://sounds/weapons/reload_4.mp3",
+	preload("res://sounds/weapons/reload_1.mp3"),
+	preload("res://sounds/weapons/reload_2.mp3"),
+	preload("res://sounds/weapons/reload_3.mp3"),
+	preload("res://sounds/weapons/reload_4.mp3"),
 ]
 const HITS := [
-	"res://sounds/hits/metal_hit_000.mp3",
-	"res://sounds/hits/metal_hit_001.mp3",
+	preload("res://sounds/hits/metal_hit_000.mp3"),
+	preload("res://sounds/hits/metal_hit_001.mp3"),
 ]
 const STEPS := [
-	"res://sounds/footsteps/concrete_000.mp3",
-	"res://sounds/footsteps/concrete_001.mp3",
+	preload("res://sounds/footsteps/concrete_000.mp3"),
+	preload("res://sounds/footsteps/concrete_001.mp3"),
 ]
 
 
@@ -40,9 +41,8 @@ static func step() -> void:
 	_play_random(STEPS, 0.08)
 
 
-static func _play_random(paths: Array, pitch_spread: float) -> void:
-	var path: String = paths[randi() % paths.size()]
-	var stream := load(path) as AudioStream
+static func _play_random(streams: Array, pitch_spread: float) -> void:
+	var stream := streams[randi() % streams.size()] as AudioStream
 	if stream == null:
 		return
 	var tree := Engine.get_main_loop() as SceneTree

@@ -9,6 +9,8 @@ const COLOR_VALUES := [Color(1, 1, 1), Color(0.35, 1.0, 0.35), Color(1.0, 0.3, 0
 const DEFAULT := {"style": 2, "color": 0, "size": 8, "gap": 4, "thick": 2}
 
 var preview := false
+## Extra opening in pixels, set by the player while the weapon spreads (0 in the settings).
+var spread_px := 0.0
 
 
 static func config() -> Dictionary:
@@ -29,6 +31,7 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.08, 0.1, 0.13, 1.0))
 		draw_crosshair(self, size * 0.5, c)
 	else:
+		c["gap"] = float(c.get("gap", 4)) + spread_px
 		draw_crosshair(self, get_viewport_rect().size * 0.5, c)
 
 

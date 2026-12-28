@@ -7,7 +7,8 @@ extends Node
 
 signal event(msg: Dictionary)
 
-const EVENT_TYPES := ["queued", "match_start", "state", "hit", "death", "respawn", "match_end"]
+const EVENT_TYPES := ["queued", "match_start", "state", "hit", "death", "respawn", "match_end",
+	"money"]
 
 const URL := "wss://blox-strike-server.onrender.com"
 const TIMEOUT := 90.0
