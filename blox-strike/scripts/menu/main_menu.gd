@@ -207,47 +207,11 @@ func _on_nick_save(edit: LineEdit) -> void:
 
 
 func _section_inventory() -> void:
-	var equipped: Dictionary = SaveData.get_value("equipped", {})
-	for slot in Catalog.SLOTS:
-		_text(Catalog.SLOTS[slot], 22)
-		for item in Catalog.by_slot(slot):
-			if not SaveData.owns(item["id"]):
-				continue
-			var is_equipped: bool = equipped.get(slot, "") == item["id"]
-			var label: String = item["name"] + (" (в руках)" if is_equipped else "")
-			if Catalog.is_market(item):
-				# Market items open their menu: "В руки", "Продать", "Отмена"
-				var mb := _button(label)
-				mb.pressed.connect(open_view.bind(str(item["name"]),
-						MarketSection.item_body.bind(self, item["id"])))
-				continue
-			var b := _button(label, not is_equipped)
-			b.pressed.connect(_on_equip_pressed.bind(slot, item["id"]))
-
-
-func _on_equip_pressed(slot: String, id: String) -> void:
-	SaveData.equip(slot, id)
-	_open(_current)
+	MarketSection.inventory_skins(_panel, self)
 
 
 func _section_shop() -> void:
-	for slot in Catalog.SLOTS:
-		_text(Catalog.SLOTS[slot], 22)
-		for item in Catalog.by_slot(slot):
-			if SaveData.owns(item["id"]):
-				_text("%s — куплено" % item["name"], 16)
-				continue
-			if Catalog.is_market(item):
-				continue  # listed in the skins below
-			var can := int(SaveData.get_value("gold", 0)) >= int(item["price"])
-			var b := _button("%s — %d голды" % [item["name"], item["price"]], can)
-			b.pressed.connect(_on_buy_pressed.bind(item["id"]))
 	MarketSection.skins(_panel, self)
-
-
-func _on_buy_pressed(id: String) -> void:
-	SaveData.buy(id)
-	_open(_current)
 
 
 func _section_settings() -> void:
