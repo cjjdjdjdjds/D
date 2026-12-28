@@ -121,11 +121,14 @@ static func buy(id: String) -> bool:
 	return true
 
 
-## Gold and owned items as the server reports them (purchases, match rewards).
-static func apply_wallet(gold: int, owned: Array) -> void:
+## Gold and owned items as the server reports them (purchases, trades, match rewards).
+## equipped is optional: the server drops items that were sold while equipped.
+static func apply_wallet(gold: int, owned: Array, equipped: Variant = null) -> void:
 	_ensure()
 	_data["gold"] = gold
 	_data["owned"] = owned
+	if typeof(equipped) == TYPE_DICTIONARY:
+		_data["equipped"] = equipped
 	_write()
 
 

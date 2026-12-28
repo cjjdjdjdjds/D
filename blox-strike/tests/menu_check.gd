@@ -41,6 +41,7 @@ func _process(_delta: float) -> bool:
 		_check_login()
 		_check_weapons()
 		_check_match()
+		_check_market()
 		print("MENUCHECK DONE fails=%d" % _fail)
 		quit(1 if _fail > 0 else 0)
 		return true
@@ -118,3 +119,28 @@ func _check_match() -> void:
 	_check(int(SaveData.get_value("gold", 0)) == 777, "server wallet applied")
 	holder.free()
 	remote.free()
+
+
+func _check_market() -> void:
+	_check(Catalog.priced_guns().size() == 5, "five guns can be bought during a match")
+	for path in Sfx.GUNSHOTS + Sfx.RELOADS + Sfx.HITS + Sfx.STEPS:
+		_check(ResourceLoader.exists(path), "sound file exists: %s" % path)
+	var m9 := Catalog.get_item("m9")
+	_check(Catalog.is_market(m9), "m9 is a market item")
+	_check(ResourceLoader.exists(str(m9["model"])), "m9 model exists")
+	var preview := ItemPreview.new()
+	preview.setup(str(m9["model"]))
+	root.add_child(preview)
+	_check(preview.get_child_count() == 1, "m9 preview has its viewport")
+	preview.free()
+	var buy := BuyMenu.new()
+	root.add_child(buy)
+	_check(not buy.visible, "buy menu hidden while alive")
+	buy.open()
+	_check(buy.visible, "buy menu opens after a death")
+	buy.close()
+	buy.free()
+	SaveData.apply_wallet(500, ["ak47", "knife"],
+		{"primary": "ak47", "secondary": "", "melee": "knife"})
+	_check((SaveData.get_value("equipped", {}) as Dictionary).get("melee", "") == "knife",
+		"wallet sync sets equipped slots")

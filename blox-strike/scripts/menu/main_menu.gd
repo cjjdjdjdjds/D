@@ -2,6 +2,7 @@ class_name MainMenu
 extends Control
 ## Main menu: a sidebar with sections on the left, the section content on the right.
 ## "Играть" emits play_requested; the game then shows the PC / Mobile choice.
+## Market views (skins, sales, selling) are built by MarketSection.
 
 signal play_requested
 
@@ -34,7 +35,7 @@ func _ready() -> void:
 	add_child(side)
 
 	var title := Label.new()
-	title.text = "BLOX STRIKE"
+	title.text = "KA STRIKE"
 	title.add_theme_font_size_override("font_size", 26)
 	side.add_child(title)
 	for i in SECTIONS.size():
@@ -61,19 +62,41 @@ func _ready() -> void:
 	scroll.add_child(_panel)
 	_open(0)
 	Net.event.connect(_on_net_event)
+	Net.refresh_wallet()  # gold and items may have changed through a trade on another device
 
 
 func _open(index: int) -> void:
 	_current = index
-	for child in _panel.get_children():
-		child.queue_free()
-	_header(SECTIONS[index])
+	open_view(SECTIONS[index], Callable(self, "_section_body").bind(index))
+
+
+## Builder for a section; open_view passes the content panel first, then the bound index.
+func _section_body(_content: Node, index: int) -> void:
 	match index:
 		0: _section_play()
 		1: _section_profile()
 		2: _section_inventory()
 		3: _section_shop()
 		4: _section_settings()
+
+
+## Shows a view in the content area: a title, the gold, and what the builder adds.
+func open_view(title: String, builder: Callable) -> void:
+	for child in _panel.get_children():
+		child.queue_free()
+	_header(title)
+	builder.call(_panel)
+
+
+## Back to the section that was open (Shop or Inventory), rebuilt with fresh data.
+func back_to_section() -> void:
+	_open(_current)
+
+
+func open_market(item_id: String) -> void:
+	var item := Catalog.get_item(item_id)
+	open_view(str(item.get("name", "Рынок")),
+			MarketSection.market_body.bind(self, item_id))
 
 
 func _header(text: String) -> void:
@@ -192,6 +215,12 @@ func _section_inventory() -> void:
 				continue
 			var is_equipped: bool = equipped.get(slot, "") == item["id"]
 			var label: String = item["name"] + (" (в руках)" if is_equipped else "")
+			if Catalog.is_market(item):
+				# Market items open their menu: "В руки", "Продать", "Отмена"
+				var mb := _button(label)
+				mb.pressed.connect(open_view.bind(str(item["name"]),
+						MarketSection.item_body.bind(self, item["id"])))
+				continue
 			var b := _button(label, not is_equipped)
 			b.pressed.connect(_on_equip_pressed.bind(slot, item["id"]))
 
@@ -209,11 +238,11 @@ func _section_shop() -> void:
 				_text("%s — куплено" % item["name"], 16)
 				continue
 			if Catalog.is_market(item):
-				_text("%s — только на рынке (цену задают игроки)" % item["name"], 16)
-				continue
+				continue  # listed in the skins below
 			var can := int(SaveData.get_value("gold", 0)) >= int(item["price"])
 			var b := _button("%s — %d голды" % [item["name"], item["price"]], can)
 			b.pressed.connect(_on_buy_pressed.bind(item["id"]))
+	MarketSection.skins(_panel, self)
 
 
 func _on_buy_pressed(id: String) -> void:

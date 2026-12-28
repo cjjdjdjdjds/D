@@ -1,7 +1,8 @@
 class_name MatchController
 extends Node
 ## Runs one 2 on 2 match on the client: remote players, sending our position, the score
-## HUD and the result screen. Talks to the server only through the Net autoload.
+## HUD, the buy panel after a death and the result screen. Talks to the server only through
+## the Net autoload.
 
 const SEND_INTERVAL := 0.1
 const RETURN_DELAY := 7.0
@@ -13,6 +14,7 @@ var _teams := {}  # uid -> team
 var _kills := {}  # uid -> kills
 var _remotes := {}  # uid -> RemotePlayer
 var _player = null
+var _buy: BuyMenu
 var _hud: Label
 var _result: Label
 var _send_in := 0.0
@@ -45,6 +47,8 @@ func _ready() -> void:
 	_result.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_result.add_theme_font_size_override("font_size", 30)
 	layer.add_child(_result)
+	_buy = BuyMenu.new()
+	layer.add_child(_buy)
 
 	var index := 0
 	for p in info.get("players", []):
@@ -125,6 +129,9 @@ func _on_death(msg: Dictionary) -> void:
 	var victim := str(msg.get("victim", ""))
 	if victim == _me and _player != null:
 		_player.die()
+		_buy.open()  # guns can be bought until the respawn
+		if not _player.uses_touch():
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE  # the buy buttons need the pointer
 	elif _remotes.has(victim):
 		_remotes[victim].visible = false
 
@@ -134,7 +141,10 @@ func _on_respawn(msg: Dictionary) -> void:
 	var pos: Array = msg.get("pos", [0.0, 1.0, 0.0])
 	var at := Vector3(float(pos[0]), float(pos[1]), float(pos[2]))
 	if uid == _me and _player != null:
-		_player.respawn_at(at)
+		_buy.close()
+		_player.respawn_at(at, msg.get("loadout", {}))
+		if not _player.uses_touch():
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	elif _remotes.has(uid):
 		var remote: RemotePlayer = _remotes[uid]
 		remote.visible = true
@@ -146,6 +156,7 @@ func _on_match_end(msg: Dictionary) -> void:
 	if _ended:
 		return
 	_ended = true
+	_buy.close()
 	if _player != null:
 		_player.freeze()
 	var winner := int(msg.get("winner", -1))

@@ -2,6 +2,10 @@
 
 The server is the authority for hp, kills, deaths and gold. Clients send their
 position and claim hits; the server checks the claim and applies the damage.
+
+Buying in a match: a dead player may buy a gun until the respawn (the respawn delay is
+the 3 s buy window). The gun is used for that life only, from the team's spawn point,
+and is sent back to that player at respawn only.
 """
 
 import asyncio
@@ -49,6 +53,7 @@ class Player:
         self.spawn = 0
         self.connected = True
         self.hit_times = []
+        self.bought = {}  # slot -> weapon id bought after the last death
 
 
 class Room:
@@ -116,6 +121,18 @@ class Room:
         await self.broadcast({"type": "state", "uid": p.uid, "pos": pos,
                               "yaw": float(yaw), "pitch": float(pitch)}, exclude=p)
 
+    async def handle_combat_buy(self, p, msg):
+        """Buys a gun while the player is dead (before the respawn). Returns the reply dict."""
+        if not self.active:
+            return {"type": "error", "code": "not_active", "message": "Матч уже закончился"}
+        if p.alive:
+            return {"type": "error", "code": "not_dead",
+                    "message": "Покупка открыта только после смерти, до возрождения"}
+        reply = await self.server.combat_purchase(p.login, str(msg.get("item", "")))
+        if reply.get("type") == "ok":
+            p.bought[reply["slot"]] = reply["item"]
+        return reply
+
     async def handle_hit(self, attacker, msg):
         if not self.active or not attacker.alive:
             return
@@ -139,6 +156,7 @@ class Room:
     async def _die(self, victim, killer, weapon=""):
         victim.alive = False
         victim.deaths += 1
+        victim.bought = {}  # the guns of the last life are gone; buying opens now
         if killer.team != victim.team:
             killer.kills += 1
             killer.kill_gold += KILL_GOLD_BY_WEAPON.get(weapon, KILL_GOLD)
@@ -159,7 +177,11 @@ class Room:
         victim.alive = True
         victim.hp = MAX_HP
         spawn = SPAWNS[victim.team][random.randrange(len(SPAWNS[victim.team]))]
-        await self.broadcast({"type": "respawn", "uid": victim.uid, "pos": spawn, "hp": MAX_HP})
+        msg = {"type": "respawn", "uid": victim.uid, "pos": spawn, "hp": MAX_HP}
+        for q in list(self.players.values()):
+            if q.connected:
+                # Bought guns are private: only the owner gets them in the respawn message
+                await self._send(q, dict(msg, loadout=dict(victim.bought)) if q is victim else msg)
 
     async def handle_drop(self, p):
         p.connected = False

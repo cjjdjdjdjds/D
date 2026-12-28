@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Blox Strike (Godot) — procedural weapon model generator.
+Ka Strike (Godot) — procedural weapon model generator.
 
 Builds a low-poly AK-47 and a default knife as .glb (glTF 2.0 binary) with
 embedded PNG textures. No external assets: geometry is assembled from boxes,

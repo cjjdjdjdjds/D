@@ -138,9 +138,136 @@ async def run():
     # Drop: one side leaves, other side wins
     await server.dispatch(conns[0], {"type": "queue"})
     check("queue requires room not already in match", True)
+
+
+async def set_profile(conn, **fields):
+    user = await asyncio.to_thread(server.store.get_user, conn.login)
+    profile = user["profile"]
+    profile.update(fields)
+    await asyncio.to_thread(server.store.save_profile, conn.login, profile)
+
+
+async def stored(conn):
+    return (await asyncio.to_thread(server.store.get_user, conn.login))["profile"]
+
+
+async def run_market_and_combat():
+    server.store = MemoryStore()
+    server.matchmaker = server.Matchmaker(server._ServerView())
+    match.RESPAWN_DELAY = 0.5  # long enough to buy while dead
+    print("-- market")
+    seller, buyer, other = [await make_player(i) for i in (30, 31, 32)]
+    await set_profile(seller, owned=["ak47", "knife", "m9"], gold=100)
+    await set_profile(buyer, gold=2000)
+
+    r = json.loads(await server.dispatch(other, {"type": "market_sell", "item": "m9", "price": 1500}))
+    check("sell refused when not owned", r.get("code") == "not_owned")
+    r = json.loads(await server.dispatch(seller, {"type": "market_sell", "item": "m9", "price": 0}))
+    check("price 0 refused", r.get("code") == "bad_price")
+    r = json.loads(await server.dispatch(seller, {"type": "market_sell", "item": "m9", "price": True}))
+    check("bool price refused", r.get("code") == "bad_price")
+    r = json.loads(await server.dispatch(seller, {"type": "market_sell", "item": "awp", "price": 5}))
+    check("only market items can be sold", r.get("code") == "bad_item")
+
+    r = json.loads(await server.dispatch(seller, {"type": "market_sell", "item": "m9", "price": 1500}))
+    check("sell m9 for 1500", r.get("type") == "ok" and "m9" not in r["owned"])
+    listing = r["listing"]
+    check("listing id is 12 hex chars", len(listing) == 12)
+    check("unequipped knife kept after sell", r["equipped"].get("melee") == "knife")
+    check("m9 no longer owned on server", "m9" not in (await stored(seller))["owned"])
+
+    r = json.loads(await server.dispatch(other, {"type": "market_list", "item": "m9"}))
+    check("market list is public", r.get("type") == "ok" and len(r["listings"]) == 1)
+    check("listing shows nick and price", r["listings"][0]["nick"] == "P30"
+          and r["listings"][0]["price"] == 1500)
+    check("seller sees own listing as mine", r["listings"][0]["mine"] is False
+          and json.loads(await server.dispatch(seller, {"type": "market_list", "item": "m9"}))
+          ["listings"][0]["mine"] is True)
+
+    r = json.loads(await server.dispatch(seller, {"type": "market_buy", "listing": listing}))
+    check("seller cannot buy own listing", r.get("code") == "own")
+    r = json.loads(await server.dispatch(buyer, {"type": "market_buy", "listing": "zzz"}))
+    check("bad listing id refused", r.get("code") == "bad_listing")
+    r = json.loads(await server.dispatch(buyer, {"type": "market_buy", "listing": listing}))
+    check("buyer pays 1500 and gets m9", r.get("type") == "ok" and r["gold"] == 500 and "m9" in r["owned"])
+    check("seller receives 1500", (await stored(seller))["gold"] == 1600)
+    r = json.loads(await server.dispatch(other, {"type": "market_buy", "listing": listing}))
+    check("sold listing cannot be bought twice", r.get("code") == "gone")
+    r = json.loads(await server.dispatch(other, {"type": "market_list", "item": "m9"}))
+    check("sold listing gone from list", r["listings"] == [])
+
+    r = json.loads(await server.dispatch(buyer, {"type": "market_sell", "item": "m9", "price": 900}))
+    listing2 = r["listing"]
+    r = json.loads(await server.dispatch(other, {"type": "market_cancel", "listing": listing2}))
+    check("other player cannot cancel", r.get("code") == "not_yours")
+    r = json.loads(await server.dispatch(buyer, {"type": "market_cancel", "listing": listing2}))
+    check("seller cancels and gets m9 back", r.get("type") == "ok" and "m9" in r["owned"])
+    r = json.loads(await server.dispatch(buyer, {"type": "wallet"}))
+    check("wallet returns gold and owned", r.get("type") == "ok" and r["gold"] == 500)
+    await server.dispatch(buyer, {"type": "save", "profile": {"equipped": {"melee": "m9"}}})
+    check("equipped m9 kept while owned", (await stored(buyer))["equipped"]["melee"] == "m9")
+    r = json.loads(await server.dispatch(buyer, {"type": "market_sell", "item": "m9", "price": 700}))
+    check("selling equipped m9 puts the knife back", r.get("equipped", {}).get("melee") == "knife")
+    await server.dispatch(buyer, {"type": "save", "profile": {"equipped": {"melee": "m9"}}})
+    check("client cannot equip an item it does not own", (await stored(buyer))["equipped"]["melee"] == "knife")
+    r = json.loads(await server.dispatch(buyer, {"type": "market_cancel", "listing": r["listing"]}))
+    check("cancel returns the item", r.get("type") == "ok" and "m9" in r["owned"])
+
+    print("-- combat buy")
+    a_team, b_team = [], []
+    conns = [await make_player(i) for i in (40, 41, 42, 43)]
+    for c in conns:
+        await set_profile(c, gold=5000)
+    for c in conns[:3]:
+        await server.dispatch(c, {"type": "queue"})
+    await server.dispatch(conns[3], {"type": "queue"})
+    room = list(server.rooms.values())[0]
+    a_team = [c for c in conns if room.players[c.uid].team == 0]
+    b_team = [c for c in conns if room.players[c.uid].team == 1]
+    victim, killer = b_team[0], a_team[0]
+
+    r = json.loads(await server.dispatch(victim, {"type": "combat_buy", "item": "awp"}))
+    check("cannot buy while alive", r.get("code") == "not_dead")
+    await server.dispatch(killer, {"type": "hit", "target": victim.uid, "weapon": "awp"})
+    check("victim is dead after awp hit", not room.players[victim.uid].alive)
+    r = json.loads(await server.dispatch(victim, {"type": "combat_buy", "item": "usp"}))
+    check("buy usp while dead", r.get("type") == "ok" and r["gold"] == 4800)
+    r = json.loads(await server.dispatch(victim, {"type": "combat_buy", "item": "ak47"}))
+    check("cannot buy an owned gun in a match", r.get("code") == "owned")
+    r = json.loads(await server.dispatch(victim, {"type": "combat_buy", "item": "m9"}))
+    check("market item cannot be bought in a match", r.get("code") == "bad_item")
+    r = json.loads(await server.dispatch(victim, {"type": "combat_buy", "item": "awp"}))
+    check("second purchase in the same life goes to its slot", r.get("type") == "ok"
+          and r["slot"] == "primary" and r["gold"] == 4800 - 4750)
+    check("stored gold after combat buys", (await stored(victim))["gold"] == 50)
+    r = json.loads(await server.dispatch(victim, {"type": "combat_buy", "item": "deagle"}))
+    check("no gold for deagle", r.get("code") == "no_gold")
+    check("combat gun not in owned list", "awp" not in (await stored(victim))["owned"])
+
+    await asyncio.sleep(0.7)  # respawn
+    check("victim respawned", room.players[victim.uid].alive)
+    check("respawn carries the bought loadout", victim.ws.events("respawn")[-1].get("loadout")
+          == {"primary": "awp", "secondary": "usp"})
+    others = [m for c in conns if c is not victim for m in c.ws.events("respawn")]
+    check("teammates see respawn without loadout", others and all("loadout" not in m for m in others))
+    r = json.loads(await server.dispatch(victim, {"type": "combat_buy", "item": "usp"}))
+    check("cannot buy while alive after respawn", r.get("code") == "not_dead")
+    await server.dispatch(killer, {"type": "hit", "target": victim.uid, "weapon": "awp"})
+    check("second death clears the bought loadout", room.players[victim.uid].bought == {})
+    await set_profile(victim, gold=1000)
+    r = json.loads(await server.dispatch(victim, {"type": "combat_buy", "item": "usp"}))
+    check("buy again while dead after second death", r.get("type") == "ok")
+    await room.finish(-1)
+    r = json.loads(await server.dispatch(victim, {"type": "combat_buy", "item": "usp"}))
+    check("buy after match end refused", r.get("code") == "not_active" or r.get("code") == "not_in_match")
+
+
+async def main():
+    await run()
+    await run_market_and_combat()
     print("fails=%d" % len(fails))
+    return 1 if fails else 0
 
 
 if __name__ == "__main__":
-    asyncio.run(run())
-    sys.exit(1 if fails else 0)
+    sys.exit(asyncio.run(main()))
