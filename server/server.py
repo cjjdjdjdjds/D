@@ -199,7 +199,7 @@ async def dispatch(conn, msg):
             return err("not_logged_in", "Сначала войдите")
         if conn.room is not None:
             return err("in_match", "Вы уже в бою")
-        await matchmaker.join(conn)
+        await matchmaker.join(conn, str(msg.get("mode", "team")))
         return ok("queue")
     if kind == "leave_queue":
         await matchmaker.leave(conn)

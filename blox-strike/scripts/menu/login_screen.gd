@@ -63,9 +63,6 @@ func _ready() -> void:
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_status)
-	TouchUI.attach(self)
-	_login.focus_entered.connect(func() -> void: TouchUI.log("поле логина: фокус"))
-	_pass.focus_entered.connect(func() -> void: TouchUI.log("поле пароля: фокус"))
 
 
 func _button(box: VBoxContainer, text: String, handler: Callable) -> Button:
@@ -84,7 +81,6 @@ func _set_busy(busy: bool) -> void:
 
 
 func _on_login_pressed() -> void:
-	TouchUI.log("кнопка «Войти»")
 	_send("login", _login.text.strip_edges(), _pass.text)
 
 
@@ -125,7 +121,6 @@ func _on_reply(reply: Dictionary, login: String) -> void:
 
 
 func _on_offline_pressed() -> void:
-	TouchUI.log("кнопка «Играть без входа»")
 	finished.emit()
 
 

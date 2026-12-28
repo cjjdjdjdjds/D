@@ -40,7 +40,7 @@ var _frozen := false
 
 func _ready() -> void:
 	add_to_group("player")
-	TouchUI.install()
+	UiSetup.install()
 	Net.event.connect(_on_net_event)
 	# Start screen: the player chooses PC or Mobile. Movement and input wait for it.
 	var layer := CanvasLayer.new()
@@ -95,13 +95,11 @@ func _build_loadout() -> void:
 
 
 func _on_login_finished(login: Control) -> void:
-	TouchUI.log("вход пройден, открываю меню")
 	login.queue_free()
 	_show_main_menu()
 
 
 func _show_main_menu() -> void:
-	TouchUI.log("показываю главное меню")
 	var main_menu := MainMenu.new()
 	_menu_layer.add_child(main_menu)
 	main_menu.play_requested.connect(_on_play_requested.bind(main_menu))
@@ -165,7 +163,6 @@ func _ignore_reply(_reply: Dictionary) -> void:
 
 
 func _show_mode_select() -> void:
-	TouchUI.log("показываю выбор ПК/телефон")
 	var menu := ModeSelect.new()
 	_menu_layer.add_child(menu)
 	menu.mode_chosen.connect(_on_mode_chosen)

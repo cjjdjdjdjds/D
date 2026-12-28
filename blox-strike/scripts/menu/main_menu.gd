@@ -10,10 +10,9 @@ const SIDEBAR_W := 230.0
 
 var _panel: VBoxContainer
 var _current := 0
-var _queued := false
+var _queued_mode := ""  # "" when not in a queue, else "team" or "duel"
 var _queue_msg := ""
 var _queue_label: Label
-var _queue_button: Button
 
 
 func _ready() -> void:
@@ -62,11 +61,9 @@ func _ready() -> void:
 	scroll.add_child(_panel)
 	_open(0)
 	Net.event.connect(_on_net_event)
-	TouchUI.attach(self)
 
 
 func _open(index: int) -> void:
-	TouchUI.log("раздел: " + SECTIONS[index])
 	_current = index
 	for child in _panel.get_children():
 		child.queue_free()
@@ -111,40 +108,52 @@ func _button(text: String, enabled := true) -> Button:
 
 
 func _section_play() -> void:
-	_text("Команда 2 на 2 онлайн. Карта: склад (увеличенная). Голда за убийства и победы.")
+	_text("Онлайн на карте «Склад». Голда за убийства и победы.")
 	if Net.logged_in_as == "":
 		_text("Чтобы играть онлайн, войдите в аккаунт.", 15)
-		_button("Искать игру 2 на 2", false)
+		_button("Команда 2 на 2", false)
+		_button("Дуэль 1 на 1", false)
 	else:
-		_queue_button = _button("Выйти из очереди" if _queued else "Искать игру 2 на 2")
-		_queue_button.pressed.connect(_on_queue_pressed)
-		_queue_label = _text("В очереди..." if _queued else _queue_msg, 16)
+		_mode_button("team", "Команда 2 на 2")
+		_mode_button("duel", "Дуэль 1 на 1")
+		_queue_label = _text(_queue_text(), 16)
 	_text("Тренировка: полигон с ящиками, без онлайна.", 15)
 	var b := _button("Тренировка")
 	b.pressed.connect(_on_play_pressed)
 
 
-func _on_queue_pressed() -> void:
-	if _queued:
-		_queued = false
+func _mode_button(mode: String, title: String) -> void:
+	var b := _button("Выйти из очереди" if _queued_mode == mode else title)
+	b.pressed.connect(_on_queue_pressed.bind(mode))
+
+
+func _queue_text() -> String:
+	return "В очереди..." if _queued_mode != "" else _queue_msg
+
+
+func _on_queue_pressed(mode: String) -> void:
+	if _queued_mode == mode:
+		_queued_mode = ""
 		Net.request({"type": "leave_queue"}, _on_queue_reply)
 	else:
-		_queued = true
+		if _queued_mode != "":
+			Net.request({"type": "leave_queue"}, _on_queue_reply)
+		_queued_mode = mode
 		_queue_msg = ""
-		Net.request({"type": "queue"}, _on_queue_reply)
+		Net.request({"type": "queue", "mode": mode}, _on_queue_reply)
 	_open(_current)
 
 
 func _on_queue_reply(reply: Dictionary) -> void:
 	if reply.get("type") == "error":
-		_queued = false
+		_queued_mode = ""
 		_queue_msg = str(reply.get("message", "Не удалось начать поиск."))
 		if _current == 0:
 			_open(0)
 
 
 func _on_net_event(msg: Dictionary) -> void:
-	if msg.get("type") == "queued" and _queued and is_instance_valid(_queue_label):
+	if msg.get("type") == "queued" and _queued_mode != "" and is_instance_valid(_queue_label):
 		_queue_label.text = "В очереди: %d из %d" % [int(msg.get("count", 0)), int(msg.get("need", 4))]
 
 
@@ -246,7 +255,6 @@ func _fit_to_window() -> void:
 	set_anchors_preset(Control.PRESET_TOP_LEFT)
 	position = Vector2.ZERO
 	size = get_viewport_rect().size
-	TouchUI.log("меню: размер %s, окно %s" % [str(size), str(get_viewport_rect().size)])
 	queue_redraw()
 
 
