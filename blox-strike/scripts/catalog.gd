@@ -75,9 +75,9 @@ const ITEMS := [
 	},
 	{
 		"id": "m9",
-		"name": "M9 Bayonet",
+		"name": "Нож M9 Bayonet",
 		"slot": "melee",
-		"price": -1,
+		"price": -1,  # a knife skin: it replaces the knife in the melee slot
 		"model": "res://models/m9.glb",
 		"scene": "res://scenes/weapons/m9.tscn",
 	},

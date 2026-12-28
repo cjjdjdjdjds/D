@@ -6,6 +6,7 @@
 [node name="M9" type="Node3D"]
 script = ExtResource("2")
 kind = "knife"
+spin_on_draw = true
 
 [node name="Pivot" type="Node3D" parent="."]
 

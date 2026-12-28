@@ -63,6 +63,9 @@ var _hp_bar: ProgressBar
 var _hp_number: Label
 var _money_label: Label
 var _damage_arc: DamageArc
+var _scope: ScopeOverlay
+var _scoped := false  # AWP scope: right mouse held
+var _base_fov := 75.0
 var _crosshair: Crosshair
 
 @onready var camera: Camera3D = $Camera3D
@@ -71,6 +74,7 @@ var _crosshair: Crosshair
 
 func _ready() -> void:
 	add_to_group("player")
+	_base_fov = camera.fov
 	UiSetup.install()
 	Net.event.connect(_on_net_event)
 	# Start screen: the player chooses PC or Mobile. Movement and input wait for it.
@@ -171,6 +175,7 @@ func show_damage_from(world_pos: Vector3) -> void:
 
 func die() -> void:
 	dead = true
+	_set_scope(false)
 	hp = 0
 	_reload_left = 0.0
 	_update_hud()
@@ -273,6 +278,8 @@ func _build_hud() -> void:
 	_money_label.add_theme_constant_override("outline_size", 6)
 	_money_label.visible = Session.in_match()
 	layer.add_child(_money_label)
+	_scope = ScopeOverlay.new()
+	layer.add_child(_scope)
 	_damage_arc = DamageArc.new()
 	layer.add_child(_damage_arc)
 	_crosshair = Crosshair.new()
@@ -343,7 +350,9 @@ func _show_mode_select() -> void:
 
 
 func _sens() -> float:
-	return float((SaveData.get_value("settings", {}) as Dictionary).get("sensitivity", 1.0))
+	# slower mouse while zoomed in, so the scope is steady
+	var zoom := camera.fov / _base_fov
+	return float((SaveData.get_value("settings", {}) as Dictionary).get("sensitivity", 1.0)) * zoom
 
 
 func _on_mode_chosen(mobile: bool) -> void:
@@ -380,6 +389,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		camera.rotation.x = clampf(camera.rotation.x - mm.relative.y * MOUSE_SENS * _sens(), -1.45, 1.45)
 	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_RIGHT:
+			_set_scope(mb.pressed and _is_awp())
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
 			if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -634,6 +645,22 @@ func _is_melee() -> bool:
 	return bool(_slots[_current]["melee"])
 
 
+func _is_awp() -> bool:
+	return not _slots.is_empty() and str(_slots[_current]["id"]) == "awp"
+
+
+## Right mouse with the AWP: zoom the camera, hide the gun and show the scope.
+func _set_scope(on: bool) -> void:
+	if on == _scoped:
+		return
+	_scoped = on
+	camera.fov = 22.0 if on else _base_fov
+	_viewmodel.visible = not on
+	_scope.visible = on
+	if _crosshair != null:
+		_crosshair.visible = not on
+
+
 func _is_auto() -> bool:
 	return bool(_slots[_current]["auto"])
 
@@ -651,6 +678,7 @@ func _select(i: int) -> void:
 	for j in weapons.size():
 		weapons[j].visible = j == i
 	weapons[i].play_draw()
+	_set_scope(_scoped and _is_awp())
 	_update_hud()
 
 
