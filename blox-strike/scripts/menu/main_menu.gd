@@ -19,6 +19,7 @@ var _queue_button: Button
 func _ready() -> void:
 	_fit_to_window()
 	get_viewport().size_changed.connect(_fit_to_window)
+	get_viewport().size_changed.connect(queue_redraw)
 	var bg := ColorRect.new()
 	bg.color = Color(0.05, 0.06, 0.08, 1.0)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -245,3 +246,10 @@ func _fit_to_window() -> void:
 	set_anchors_preset(Control.PRESET_TOP_LEFT)
 	position = Vector2.ZERO
 	size = get_viewport_rect().size
+	TouchUI.log("меню: размер %s, окно %s" % [str(size), str(get_viewport_rect().size)])
+	queue_redraw()
+
+
+## The background is drawn directly, so it shows even if child layout is wrong.
+func _draw() -> void:
+	draw_rect(get_viewport_rect(), Color(0.05, 0.06, 0.08, 1.0))
