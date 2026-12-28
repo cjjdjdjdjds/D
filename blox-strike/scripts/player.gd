@@ -17,13 +17,23 @@ const MOUSE_SENS := 0.0022
 const MAX_LOOK_PER_FRAME := 60.0
 const FIRE_RANGE := 120.0
 const MELEE_RANGE := 1.8
-# Bullets leave the centre of the crosshair: a small base cone plus a cone that grows while
-# the trigger is held and shrinks again when it is not (radians).
-const BASE_CONE := 0.006
-const SPREAD_PER_SHOT := 0.03
-const SPREAD_MAX := 0.1
-const SPREAD_RECOVER := 0.12  # per second
-const SPREAD_PX_PER_RAD := 300.0  # how far the crosshair opens for the same spread
+# Accuracy as in CS2 (radians: the bullet goes to a random point in a cone around the
+# crosshair). Standing still is the most accurate, walking and sprinting open it,
+# jumping opens it most.
+# Shots in a row open the cone a little more; it closes again when the trigger is released.
+const BASE_CONE := 0.004
+const WALK_CONE := 0.02
+const RUN_CONE := 0.04
+const AIR_CONE := 0.14
+const RUN_SPEED := 6.0  # horizontal speed above this counts as sprinting
+const SHOT_CONE_PER_SHOT := 0.008
+const SHOT_CONE_MAX := 0.05
+const SHOT_CONE_RECOVER := 0.1  # per second
+# Recoil: each shot pushes the view up and a little sideways; the view comes back over time.
+const KICK_UP_PER_SHOT := 0.012
+const KICK_SIDE_PER_SHOT := 0.006
+const KICK_RECOVER := 4.0  # fraction of the kick that comes back per second
+const SPREAD_PX_PER_RAD := 300.0  # how far the crosshair opens for the same cone
 
 var weapons: Array[WeaponAnimator] = []
 var hp := 100
@@ -42,7 +52,9 @@ var _fire_cooldown := 0.0
 var _hud_label: Label
 var _frozen := false
 var _step_dist := 0.0  # metres walked since the last footstep sound
-var _spread := 0.0
+var _spread := 0.0  # extra cone from shots in a row
+var _kick_up := 0.0  # view kick still to recover (radians)
+var _kick_side := 0.0
 var _hp_bar: ProgressBar
 var _hp_number: Label
 var _money_label: Label
@@ -165,6 +177,8 @@ func respawn_at(pos: Vector3, loadout: Dictionary = {}) -> void:
 	dead = false
 	hp = 100
 	_spread = 0.0
+	_kick_up = 0.0
+	_kick_side = 0.0
 	global_position = pos
 	velocity = Vector3.ZERO
 	_rebuild_for_life(loadout)
@@ -364,9 +378,10 @@ func _physics_process(delta: float) -> void:
 	if not _started or dead or _frozen:
 		return
 	_fire_cooldown = maxf(_fire_cooldown - delta, 0.0)
-	_spread = maxf(_spread - SPREAD_RECOVER * delta, 0.0)
+	_spread = maxf(_spread - SHOT_CONE_RECOVER * delta, 0.0)
+	_recover_kick(delta)
 	if _crosshair != null:
-		_crosshair.spread_px = _spread * SPREAD_PX_PER_RAD
+		_crosshair.spread_px = _current_cone() * SPREAD_PX_PER_RAD
 	if _reload_left > 0.0:
 		_reload_left -= delta
 		if _reload_left <= 0.0:
@@ -448,11 +463,46 @@ func _fire() -> void:
 		return
 	s["ammo"] = int(s["ammo"]) - 1
 	_fire_cooldown = float(s["interval"])
-	_spread = minf(_spread + SPREAD_PER_SHOT, SPREAD_MAX)
+	_spread = minf(_spread + SHOT_CONE_PER_SHOT, SHOT_CONE_MAX)
+	_kick()
 	_weapon().play_fire()
 	Sfx.gunshot()
 	_shoot(FIRE_RANGE, true)
 	_update_hud()
+
+
+## The cone of the next bullet: standing, walking, sprinting or in the air, plus shots in a row.
+func _current_cone() -> float:
+	var move := BASE_CONE
+	if not is_on_floor():
+		move = AIR_CONE
+	else:
+		var speed := Vector2(velocity.x, velocity.z).length()
+		if speed > RUN_SPEED:
+			move = RUN_CONE
+		elif speed > 0.5:
+			move = WALK_CONE
+	return move + _spread
+
+
+## View kick of one shot. Automatic guns kick the same way every shot; the view comes back after.
+func _kick() -> void:
+	var up := KICK_UP_PER_SHOT
+	var side := randf_range(-KICK_SIDE_PER_SHOT, KICK_SIDE_PER_SHOT)
+	camera.rotation.x = clampf(camera.rotation.x + up, -1.45, 1.45)
+	rotate_y(side)
+	_kick_up += up
+	_kick_side += side
+
+
+func _recover_kick(delta: float) -> void:
+	var f := minf(1.0, KICK_RECOVER * delta)
+	var up := _kick_up * f
+	var side := _kick_side * f
+	camera.rotation.x = clampf(camera.rotation.x - up, -1.45, 1.45)
+	rotate_y(-side)
+	_kick_up -= up
+	_kick_side -= side
 
 
 func _melee() -> void:
@@ -483,7 +533,7 @@ func _shoot(max_dist: float, show_tracer: bool) -> void:
 	var dir := forward
 	if show_tracer:
 		# a random point in a cone around the crosshair: the bullet does not fly exactly to it
-		var cone := BASE_CONE + _spread
+		var cone := _current_cone()
 		var r := sqrt(randf()) * cone
 		var a := randf() * TAU
 		dir = (forward + cam_basis.x * (r * cos(a)) + cam_basis.y * (r * sin(a))).normalized()
