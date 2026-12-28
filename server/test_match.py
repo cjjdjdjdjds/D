@@ -108,10 +108,15 @@ async def run():
     winners = a if kills_a > kills_b else b
     gold_after = [json.loads(json.dumps(r)) for r in ends[0][0]["results"]]
     rewards = {r["uid"]: r["reward"] for r in gold_after}
-    check("kill reward 100 per kill", rewards[a[0].uid] == 100 * room.players[a[0].uid].kills
-          + (match.WIN_GOLD if a[0].uid in [w.uid for w in winners] else 0))
+    win_ids = [w.uid for w in winners]
+    kill_part = 300 * room.players[a[0].uid].kills
+    if a[0].uid in win_ids:
+        win_ok = kill_part + 10 <= rewards[a[0].uid] <= kill_part + 15
+    else:
+        win_ok = rewards[a[0].uid] == kill_part
+    check("kill reward 300 per kill, win bonus 10-15", win_ok)
     stored_winner = (await asyncio.to_thread(server.store.get_user, winners[0].login))["profile"]
-    check("winner's gold stored on server", stored_winner["gold"] >= 1000 + match.WIN_GOLD)
+    check("winner's gold stored on server", stored_winner["gold"] >= 1000 + 10)
 
     # Shop: buy, owned, no gold, save ignores client gold
     rich = await make_player(10)
