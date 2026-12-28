@@ -136,8 +136,8 @@ func _check_market() -> void:
 	var buy := BuyMenu.new()
 	root.add_child(buy)
 	_check(not buy.visible, "buy menu hidden while alive")
-	buy.open()
-	_check(buy.visible, "buy menu opens after a death")
+	buy.open(12.0)
+	_check(buy.visible, "buy menu opens at the buy phase")
 	buy.close()
 	buy.free()
 	SaveData.apply_wallet(500, ["ak47", "knife"],

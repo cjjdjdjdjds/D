@@ -1,8 +1,8 @@
 class_name MatchController
 extends Node
-## Runs one 2 on 2 match on the client: remote players, sending our position, the score
-## HUD, the buy panel after a death and the result screen. Talks to the server only through
-## the Net autoload.
+## Runs one match on the client, played in rounds: remote players, sending our position, the
+## round timer and score HUD, the buy panel in the buy phase, round results and the match result.
+## Talks to the server only through the Net autoload.
 
 const SEND_INTERVAL := 0.1
 const RETURN_DELAY := 7.0
@@ -12,6 +12,10 @@ var _me := ""
 var _team := 0
 var _teams := {}  # uid -> team
 var _kills := {}  # uid -> kills
+var _round_phase := ""  # "buy" or "live"
+var _phase_left := 0.0  # seconds left in the current phase
+var _round_score := [0, 0]
+var _banner: Label
 var _remotes := {}  # uid -> RemotePlayer
 var _player = null
 var _buy: BuyMenu
@@ -38,6 +42,14 @@ func _ready() -> void:
 	_hud.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hud.add_theme_font_size_override("font_size", 22)
 	layer.add_child(_hud)
+	_banner = Label.new()
+	_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_banner.offset_top = 56.0
+	_banner.offset_left = -300.0
+	_banner.offset_right = 300.0
+	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner.add_theme_font_size_override("font_size", 26)
+	layer.add_child(_banner)
 	_result = Label.new()
 	_result.set_anchors_preset(Control.PRESET_CENTER)
 	_result.offset_left = -300.0
@@ -73,6 +85,8 @@ func _start_pos(team: int, index: int) -> Vector3:
 func _process(delta: float) -> void:
 	if _player == null:
 		return
+	if _phase_left > 0.0:
+		_phase_left = maxf(_phase_left - delta, 0.0)
 	_send_in -= delta
 	if _send_in <= 0.0 and not _ended and not bool(_player.get("dead")):
 		_send_in = SEND_INTERVAL
@@ -86,17 +100,16 @@ func _process(delta: float) -> void:
 	_update_hud()
 
 
-func _team_kills() -> Array:
-	var totals := [0, 0]
-	for uid in _kills:
-		totals[int(_teams[uid])] += int(_kills[uid])
-	return totals
-
-
 func _update_hud() -> void:
-	var totals := _team_kills()
-	_hud.text = "%s %d : %d %s   |   твои убийства: %d" % [
-		TEAM_NAMES[0], totals[0], totals[1], TEAM_NAMES[1], int(_kills.get(_me, 0))]
+	var phase_text := ""
+	if _round_phase == "buy":
+		phase_text = "Покупка: %d с" % ceili(_phase_left)
+	elif _round_phase == "live":
+		var t := ceili(_phase_left)
+		phase_text = "Раунд: %d:%02d" % [floori(t / 60.0), t % 60]
+	_hud.text = "%s %d : %d %s\n%s   |   убийства: %d" % [
+		TEAM_NAMES[0], _round_score[0], _round_score[1], TEAM_NAMES[1], phase_text,
+		int(_kills.get(_me, 0))]
 
 
 func _on_event(msg: Dictionary) -> void:
@@ -111,6 +124,13 @@ func _on_event(msg: Dictionary) -> void:
 					_player.show_damage_from(_remotes[attacker].global_position)
 		"money":
 			_set_money(int(msg.get("money", 0)))
+		"round":
+			_on_round(msg)
+		"round_end":
+			_on_round_end(msg)
+		"loadout":
+			if _player != null:
+				_player.set_loadout(msg.get("loadout", {}))
 		"death":
 			_on_death(msg)
 		"respawn":
@@ -134,10 +154,7 @@ func _on_death(msg: Dictionary) -> void:
 		_kills[str(uid)] = int(kills[uid])
 	var victim := str(msg.get("victim", ""))
 	if victim == _me and _player != null:
-		_player.die()
-		_buy.open()  # guns can be bought until the respawn
-		if not _player.uses_touch():
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE  # the buy buttons need the pointer
+		_player.die()  # back in the next round, at the buy phase
 	elif _remotes.has(victim):
 		_remotes[victim].visible = false
 
@@ -160,18 +177,44 @@ func _on_respawn(msg: Dictionary) -> void:
 		remote.set_state(at, 0.0)
 
 
+## Round phases from the server: "buy" (guns can be bought) and "live" (the round is on).
+func _on_round(msg: Dictionary) -> void:
+	_round_phase = str(msg.get("phase", ""))
+	_phase_left = float(msg.get("seconds", 0.0))
+	_round_score = msg.get("score", [0, 0])
+	if _round_phase == "buy":
+		_buy.open(_phase_left)
+	else:
+		_buy.close()
+	if _player != null and not _player.uses_touch():
+		# the buy buttons need the pointer; the live round captures it again
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if _round_phase == "buy" \
+			else Input.MOUSE_MODE_CAPTURED
+	_update_hud()
+
+
+func _on_round_end(msg: Dictionary) -> void:
+	var winner := int(msg.get("winner", -1))
+	var text := "Ничья: время вышло" if winner < 0 else "%s выиграли раунд" % TEAM_NAMES[winner]
+	var score: Array = msg.get("score", [0, 0])
+	_banner.text = "%s   %d : %d" % [text, int(score[0]), int(score[1])]
+	get_tree().create_timer(2.5).timeout.connect(func() -> void: _banner.text = "")
+	_round_score = score
+	_update_hud()
+
+
 func _set_money(value: int) -> void:
 	_buy.set_money(value)
 	if _player != null:
 		_player.set_money(value)
 
 
-## B toggles the buy panel while the window lasts (after a death, until the respawn).
+## B shows or hides the buy panel while the buy phase lasts.
 func _unhandled_input(event: InputEvent) -> void:
 	if _player == null or _ended or not (event is InputEventKey):
 		return
 	var k := event as InputEventKey
-	if not (k.pressed and not k.echo and k.keycode == KEY_B and bool(_player.get("dead"))):
+	if not (k.pressed and not k.echo and k.keycode == KEY_B and _buy.is_window_open()):
 		return
 	_buy.toggle()
 	if not _player.uses_touch():

@@ -230,14 +230,11 @@ async def handle_buy(conn, msg):
 
 
 async def combat_check(login, item):
-    """Checks that a gun can be bought in a match: a priced gun the account does not own.
+    """Checks that a gun can be bought in a match: a priced gun, not a knife or a market item.
     Nothing is spent here: the room pays with the match money."""
     slot, price = WEAPON_SLOT.get(item), PRICES.get(item)
     if slot is None or price is None:
         return {"type": "error", "code": "bad_item", "message": "Этот предмет нельзя купить в бою"}
-    user = await asyncio.to_thread(store.get_user, login)
-    if item in user["profile"].get("owned", []):
-        return {"type": "error", "code": "owned", "message": "Это оружие уже есть в инвентаре"}
     return {"type": "ok", "item": item, "slot": slot, "price": price}
 
 
