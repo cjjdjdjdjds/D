@@ -15,6 +15,8 @@ TIME_LIMIT = 300.0
 RESPAWN_DELAY = 3.0
 MAX_HP = 100
 KILL_GOLD = 300
+# Kill reward as in CS2: AWP pays 100, knife and M9 pay 1500, everything else 300.
+KILL_GOLD_BY_WEAPON = {"awp": 100, "knife": 1500, "m9": 1500}
 WIN_GOLD_MIN = 10
 WIN_GOLD_MAX = 15
 MAX_HITS_PER_SEC = 8
@@ -42,6 +44,7 @@ class Player:
         self.hp = MAX_HP
         self.alive = True
         self.kills = 0
+        self.kill_gold = 0
         self.deaths = 0
         self.spawn = 0
         self.connected = True
@@ -131,13 +134,14 @@ class Room:
         await self.broadcast({"type": "hit", "target": target.uid, "attacker": attacker.uid,
                               "hp": target.hp})
         if target.hp <= 0:
-            await self._die(target, attacker)
+            await self._die(target, attacker, weapon)
 
-    async def _die(self, victim, killer):
+    async def _die(self, victim, killer, weapon=""):
         victim.alive = False
         victim.deaths += 1
         if killer.team != victim.team:
             killer.kills += 1
+            killer.kill_gold += KILL_GOLD_BY_WEAPON.get(weapon, KILL_GOLD)
         await self.broadcast({"type": "death", "victim": victim.uid, "killer": killer.uid,
                               "kills": {p.uid: p.kills for p in self.players.values()}})
         totals = self._team_kills()
@@ -177,7 +181,7 @@ class Room:
         results = []
         for p in self.players.values():
             win = random.randint(WIN_GOLD_MIN, WIN_GOLD_MAX) if p.team == winner else 0
-            reward = p.kills * KILL_GOLD + win
+            reward = p.kill_gold + win
             gold = await self.server.grant_gold(p.login, reward)
             results.append({"uid": p.uid, "nick": p.nick, "team": p.team, "kills": p.kills,
                             "deaths": p.deaths, "reward": reward, "gold": gold})
