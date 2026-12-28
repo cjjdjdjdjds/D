@@ -171,6 +171,11 @@ func respawn_at(pos: Vector3, loadout: Dictionary = {}) -> void:
 	_update_hud()
 
 
+## The guns for this round changed (a purchase in the buy phase): rebuild them, keep the slot.
+func set_loadout(loadout: Dictionary) -> void:
+	_rebuild_for_life(loadout)
+
+
 func _rebuild_for_life(loadout: Dictionary) -> void:
 	var keep := "primary"
 	if not _slots.is_empty():

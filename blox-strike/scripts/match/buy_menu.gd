@@ -1,15 +1,14 @@
 class_name BuyMenu
 extends Control
-## Purchase panel in a match. It opens by itself when the player dies and the B key toggles it
-## while the window lasts (3 seconds, until the respawn). Guns cost the match money (kills pay it),
-## and a gun bought here is used for this life only, from the team's spawn point (server/match.py).
+## Purchase panel of a round. It opens at the start of the buy phase (the match timer at the top
+## shows the seconds left) and the B key shows or hides it until the phase ends. Guns cost the
+## match money, which carries over between rounds. A gun bought here is used for the round
+## (server/match.py).
 
-const WINDOW := 3.0
 const MONEY_COLOR := Color(0.55, 1.0, 0.55)
 
 var _left := 0.0
 var _money := 0
-var _timer: Label
 var _money_label: Label
 var _status: Label
 var _rows: Dictionary = {}  # gun id -> Button
@@ -49,7 +48,6 @@ func _ready() -> void:
 	box.add_theme_constant_override("separation", 10)
 	panel.add_child(box)
 
-	_timer = _label(box, "", 20, Color(0.8, 0.8, 0.85))
 	_money_label = _label(box, "", 30, MONEY_COLOR)
 	for item in Catalog.priced_guns():
 		var b := Button.new()
@@ -63,9 +61,9 @@ func _ready() -> void:
 	_status.custom_minimum_size = Vector2(0, 24)
 
 
-## Opens the window after a death (the timer starts again).
-func open() -> void:
-	_left = WINDOW
+## Opens the panel for the buy phase: seconds is how long the phase lasts.
+func open(seconds: float) -> void:
+	_left = seconds
 	_status.text = ""
 	visible = true
 	_refresh()
@@ -100,7 +98,6 @@ func _process(delta: float) -> void:
 		if _left <= 0.0:
 			visible = false
 	if visible:
-		_timer.text = "Покупка до возрождения: %.1f с" % _left
 		_refresh()
 
 
