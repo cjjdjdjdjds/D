@@ -13,15 +13,15 @@ const DEFAULT_IN_SLOT := {"melee": "knife"}
 
 ## Shop: the skins (market items) as square tiles, six in a row. Opens the market of one skin.
 static func skins(panel: Node, menu: MainMenu) -> void:
-	var grid := _grid(panel)
+	var grid := MarketSection.grid(panel)
 	for item in Catalog.ITEMS:
 		if not Catalog.is_market(item):
 			continue
-		_tile(grid, item, menu.open_market.bind(str(item["id"])))
+		MarketSection.tile(grid, item, menu.open_market.bind(str(item["id"])))
 
 
 ## One square tile: a white frame, the 3D preview on top and the name under it (like the mock-up).
-static func _tile(parent: Node, item: Dictionary, pressed: Callable) -> Button:
+static func tile(parent: Node, item: Dictionary, pressed: Callable) -> Button:
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(124, 136)
 	b.text = ""
@@ -58,7 +58,7 @@ static func _frame(bg: Color) -> StyleBoxFlat:
 	return sb
 
 
-static func _grid(panel: Node) -> GridContainer:
+static func grid(panel: Node) -> GridContainer:
 	var grid := GridContainer.new()
 	grid.columns = 6
 	grid.add_theme_constant_override("h_separation", 10)
@@ -160,12 +160,12 @@ static func inventory_skins(panel: Node, menu: MainMenu) -> void:
 	if owned.is_empty():
 		_label(panel, "Скинов пока нет.", 18)
 		return
-	var grid := _grid(panel)
+	var grid := MarketSection.grid(panel)
 	var detail := VBoxContainer.new()
 	detail.add_theme_constant_override("separation", 10)
 	panel.add_child(detail)
 	for item in owned:
-		_tile(grid, item, _select_skin.bind(str(item["id"]), detail, menu))
+		MarketSection.tile(grid, item, _select_skin.bind(str(item["id"]), detail, menu))
 
 
 static func _select_skin(item_id: String, detail: VBoxContainer, menu: MainMenu) -> void:
