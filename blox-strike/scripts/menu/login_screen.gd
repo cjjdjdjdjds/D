@@ -21,7 +21,8 @@ func setup(server: ServerClient) -> void:
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	_fit_to_window()
+	get_viewport().size_changed.connect(_fit_to_window)
 	var bg := ColorRect.new()
 	bg.color = Color(0.05, 0.06, 0.08, 1.0)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -126,3 +127,11 @@ func _on_reply(reply: Dictionary, login: String) -> void:
 func _on_offline_pressed() -> void:
 	TouchUI.log("кнопка «Играть без входа»")
 	finished.emit()
+
+
+## Root screens get an explicit size equal to the window. Anchors alone left the menu at
+## zero size under a CanvasLayer, so the background and sections were not drawn.
+func _fit_to_window() -> void:
+	set_anchors_preset(Control.PRESET_TOP_LEFT)
+	position = Vector2.ZERO
+	size = get_viewport_rect().size
