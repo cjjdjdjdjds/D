@@ -82,6 +82,8 @@ static func market_body(panel: Node, menu: MainMenu, item_id: String) -> void:
 	left.add_child(preview)
 	_label(left, str(item.get("name", "")), 24)
 	_button(left, "Назад", true).pressed.connect(menu.back_to_section)
+	# Sell form: only with the item in the inventory; otherwise the button is grey and off
+	_button(left, "Продать", SaveData.owns(item_id)).pressed.connect(_open_sell.bind(menu, item_id))
 
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -93,6 +95,10 @@ static func market_body(panel: Node, menu: MainMenu, item_id: String) -> void:
 	right.add_child(list)
 	_button(right, "Обновить", true).pressed.connect(_load_listings.bind(item_id, menu, list, status))
 	_load_listings(item_id, menu, list, status)
+
+
+static func _open_sell(menu: MainMenu, item_id: String) -> void:
+	menu.open_view("Продажа", MarketSection.sell_body.bind(menu, item_id))
 
 
 static func _load_listings(item_id: String, menu: MainMenu, list: VBoxContainer,
