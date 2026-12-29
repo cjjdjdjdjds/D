@@ -38,3 +38,6 @@ jobs:
 
       - name: Remember me (token login, logout)
         run: python server/test_session.py
+
+      - name: Public port (health checks, WebSocket through the front)
+        run: python server/test_front.py
