@@ -5,10 +5,13 @@ extends Control
 ## Market views (skins, sales, selling) are built by MarketSection.
 
 signal play_requested
+## Settings-only mode (opened from the pause menu): "Назад" emits this.
+signal back_requested
 
 const SECTIONS := ["Играть", "Профиль", "Инвентарь", "Магазин", "Настройки"]
 const SIDEBAR_W := 230.0
 
+var settings_only := false
 var _panel: VBoxContainer
 var _current := 0
 var _queued_mode := ""  # "" when not in a queue, else "team" or "duel"
@@ -24,6 +27,10 @@ func _ready() -> void:
 	bg.color = Color(0.05, 0.06, 0.08, 1.0)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
+
+	if settings_only:
+		_build_settings_only()
+		return
 
 	var side := VBoxContainer.new()
 	side.set_anchors_preset(Control.PRESET_LEFT_WIDE)
@@ -71,6 +78,27 @@ func _ready() -> void:
 	_open(0)
 	Net.event.connect(_on_net_event)
 	Net.refresh_wallet()  # gold and items may have changed through a trade on another device
+
+
+## Only the settings page, full window, with a back button (pause menu in training).
+func _build_settings_only() -> void:
+	var panel := PanelContainer.new()
+	panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	panel.offset_left = 32.0
+	panel.offset_top = 16.0
+	panel.offset_right = -16.0
+	panel.offset_bottom = -16.0
+	add_child(panel)
+	var scroll := ScrollContainer.new()
+	panel.add_child(scroll)
+	_panel = VBoxContainer.new()
+	_panel.custom_minimum_size = Vector2(400, 0)
+	_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_panel.add_theme_constant_override("separation", 12)
+	scroll.add_child(_panel)
+	open_view("Настройки", Callable(self, "_section_body").bind(4))
+	var back := _button("Назад в игру")
+	back.pressed.connect(func() -> void: back_requested.emit())
 
 
 func _open(index: int) -> void:
@@ -212,6 +240,15 @@ func _section_profile() -> void:
 	_panel.add_child(edit)
 	var b := _button("Сохранить ник")
 	b.pressed.connect(_on_nick_save.bind(edit))
+	if Net.logged_in_as != "":
+		var out := _button("Выйти из аккаунта")
+		out.pressed.connect(_on_logout_pressed)
+
+
+## Forgets this device's sign-in and returns to the sign-in screen.
+func _on_logout_pressed() -> void:
+	Net.logout()
+	get_tree().reload_current_scene()
 
 
 func _on_nick_save(edit: LineEdit) -> void:

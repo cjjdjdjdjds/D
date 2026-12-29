@@ -56,6 +56,8 @@ var _step_dist := 0.0  # metres walked since the last footstep sound
 var _spread := 0.0  # extra cone from shots in a row
 var _kick_up := 0.0  # view kick still to recover (radians)
 var _arsenal: TrainingArsenal = null  # training: the free weapon list (B)
+var _pause_layer: CanvasLayer = null  # training: ESC menu
+var _settings_layer: CanvasLayer = null  # settings opened from the ESC menu
 var _arsenal_layer: CanvasLayer = null
 var _training_loadout := {}  # slot -> weapon id picked in training
 var _kick_side := 0.0
@@ -207,6 +209,52 @@ func _toggle_arsenal() -> void:
 	_arsenal.closed.connect(_close_arsenal)
 	_arsenal_layer.add_child(_arsenal)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+## ESC in training: a pause menu with continue, settings and back to the main menu.
+func _open_pause() -> void:
+	if _pause_layer != null:
+		return
+	_pause_layer = CanvasLayer.new()
+	_pause_layer.layer = 30
+	add_child(_pause_layer)
+	var menu := PauseMenu.new()
+	menu.resume_pressed.connect(_close_pause)
+	menu.settings_pressed.connect(_open_settings)
+	menu.exit_pressed.connect(_exit_to_menu)
+	_pause_layer.add_child(menu)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _close_pause() -> void:
+	_close_settings()
+	if _pause_layer != null:
+		_pause_layer.queue_free()
+	_pause_layer = null
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _open_settings() -> void:
+	if _settings_layer != null:
+		return
+	_settings_layer = CanvasLayer.new()
+	_settings_layer.layer = 31
+	add_child(_settings_layer)
+	var settings := MainMenu.new()
+	settings.settings_only = true
+	settings.back_requested.connect(_close_settings)
+	_settings_layer.add_child(settings)
+
+
+func _close_settings() -> void:
+	if _settings_layer != null:
+		_settings_layer.queue_free()
+	_settings_layer = null
+
+
+func _exit_to_menu() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().reload_current_scene()
 
 
 func _close_arsenal() -> void:
@@ -383,6 +431,15 @@ func _setup_touch_controls() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not _started or _is_mobile:
 		return
+	if _pause_layer != null or _settings_layer != null:
+		# only ESC works here: it closes settings first, then the pause menu
+		var esc := event as InputEventKey
+		if esc != null and esc.pressed and not esc.echo and esc.keycode == KEY_ESCAPE:
+			if _settings_layer != null:
+				_close_settings()
+			else:
+				_close_pause()
+		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var mm := event as InputEventMouseMotion
 		rotate_y(-mm.relative.x * MOUSE_SENS * _sens())
@@ -418,11 +475,16 @@ func _unhandled_input(event: InputEvent) -> void:
 				KEY_3:
 					_select_slot("melee")
 				KEY_ESCAPE:
-					Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+					if _arsenal != null:
+						_close_arsenal()
+					elif not Session.in_match():
+						_open_pause()
+					else:
+						Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
 func _physics_process(delta: float) -> void:
-	if not _started or dead or _frozen or _arsenal != null:
+	if not _started or dead or _frozen or _arsenal != null or _pause_layer != null:
 		return
 	_fire_cooldown = maxf(_fire_cooldown - delta, 0.0)
 	_spread = maxf(_spread - SHOT_CONE_RECOVER * delta, 0.0)

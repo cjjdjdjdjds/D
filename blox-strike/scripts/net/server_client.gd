@@ -56,6 +56,19 @@ func refresh_wallet() -> void:
 		request({"type": "wallet"}, _wallet_then.bind(Callable()))
 
 
+## Signs out: the server forgets the remembered token; the local token is removed too.
+func logout() -> void:
+	SessionStore.clear()
+	request({"type": "logout"}, _ignore)
+	logged_in_as = ""
+	logged_in_uid = ""
+	is_admin = false
+
+
+func _ignore(_reply: Dictionary) -> void:
+	pass
+
+
 ## Market: sales of an item, anyone may look (no login needed). cb gets the reply.
 func market_list(item_id: String, cb: Callable) -> void:
 	request({"type": "market_list", "item": item_id}, cb)
