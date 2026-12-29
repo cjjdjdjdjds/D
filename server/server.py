@@ -628,16 +628,63 @@ def health_check(connection, request):
     return None
 
 
+WS_UPGRADE_RE = re.compile(rb"(?im)^upgrade:\s*websocket")
+
+
+async def _pipe(src, dst):
+    try:
+        while True:
+            data = await src.read(65536)
+            if not data:
+                break
+            dst.write(data)
+            await dst.drain()
+    except (ConnectionError, OSError):
+        pass
+    finally:
+        with contextlib.suppress(Exception):
+            dst.close()
+
+
+async def _front(reader, writer, inner_port):
+    """The public port. Plain HTTP requests (Render health checks, HEAD or GET) get a
+    200 answer here. WebSocket connections are passed on to the websocket server, unchanged."""
+    try:
+        head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=10)
+    except (asyncio.IncompleteReadError, asyncio.LimitOverrunError, asyncio.TimeoutError, ConnectionError):
+        writer.close()
+        return
+    method = head.split(b" ", 1)[0]
+    if not WS_UPGRADE_RE.search(head):
+        body = b"" if method == b"HEAD" else b"ok\n"
+        writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 3\r\n"
+                     b"Connection: close\r\n\r\n" + body)
+        await writer.drain()
+        writer.close()
+        return
+    try:
+        inner_reader, inner_writer = await asyncio.open_connection("127.0.0.1", inner_port)
+    except OSError:
+        writer.close()
+        return
+    inner_writer.write(head)
+    await asyncio.gather(_pipe(reader, inner_writer), _pipe(inner_reader, writer))
+
+
 async def main():
     global store, matchmaker
     store = make_store()
     await asyncio.to_thread(store.init)
     matchmaker = Matchmaker(_ServerView())
     port = int(os.environ.get("PORT", "8765"))
-    async with serve(handler, "0.0.0.0", port, max_size=MAX_MESSAGE,
-                     process_request=health_check):
+    async with serve(handler, "127.0.0.1", 0, max_size=MAX_MESSAGE,
+                     process_request=health_check) as inner:
+        inner_port = inner.sockets[0].getsockname()[1]
+        front = await asyncio.start_server(lambda r, w: _front(r, w, inner_port), "0.0.0.0", port,
+                                           limit=2 ** 16)
         print("Ka Strike server listening on port %d" % port, flush=True)
-        await asyncio.Future()
+        async with front:
+            await front.serve_forever()
 
 
 class _ServerView:
