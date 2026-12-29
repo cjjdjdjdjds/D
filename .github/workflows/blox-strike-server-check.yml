@@ -32,3 +32,6 @@ jobs:
 
       - name: Match, rewards, market and combat buying
         run: python server/test_match.py
+
+      - name: Admin tools (access, bans, grants)
+        run: python server/test_admin.py
