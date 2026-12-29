@@ -614,6 +614,11 @@ async def handler(ws):
                 print("request %s failed: %s" % (msg.get("type"), type(exc).__name__), flush=True)
                 reply = err("server", "Ошибка сервера, попробуйте позже")
             if reply:
+                if "rid" in msg:
+                    # the client matches each reply to its request by this number
+                    data = json.loads(reply)
+                    data["rid"] = msg["rid"]
+                    reply = json.dumps(data)
                 await ws.send(reply)
     finally:
         _online.discard(conn)

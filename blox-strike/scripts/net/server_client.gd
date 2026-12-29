@@ -25,11 +25,15 @@ var _ws: WebSocketPeer = null
 var _queue: Array = []  # requests not sent yet: {msg, cb, t}
 var _waiting: Array = []  # sent requests waiting for a reply, in order
 var _retry_in := 0.0
+var _next_rid := 1  # every request gets a number; the reply carries it back
 var _sync_in := -1.0
 
 
 func request(msg: Dictionary, cb: Callable) -> void:
-	_queue.append({"msg": msg, "cb": cb, "t": 0.0})
+	var out := msg.duplicate()
+	out["rid"] = _next_rid
+	_next_rid += 1
+	_queue.append({"msg": out, "cb": cb, "t": 0.0, "rid": int(out["rid"])})
 
 
 ## Fire-and-forget (position updates, hits): no reply is expected. Dropped when offline.
@@ -156,6 +160,14 @@ func _read_packets() -> void:
 			continue
 		if (msg as Dictionary).get("type") in EVENT_TYPES:
 			event.emit(msg)
+		elif msg.has("rid"):
+			# match by number; a reply to a request that already timed out is dropped
+			for i in _waiting.size():
+				if int(_waiting[i]["rid"]) == int(msg["rid"]):
+					var e: Dictionary = _waiting[i]
+					_waiting.remove_at(i)
+					(e["cb"] as Callable).call(msg)
+					break
 		elif not _waiting.is_empty():
 			var e: Dictionary = _waiting.pop_front()
 			(e["cb"] as Callable).call(msg)

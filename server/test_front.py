@@ -79,6 +79,11 @@ async def run():
         if not head.startswith(b"HTTP/1.1 200"):
             fails.append("HEAD")
         ws_fails = await ws_roundtrip("ws://127.0.0.1:%d" % port)
+        async with websockets.connect("ws://127.0.0.1:%d" % port) as ws:
+            await ws.send(json.dumps({"type": "ping", "rid": 42}))
+            echo = json.loads(await ws.recv())
+        if echo.get("rid") != 42:
+            ws_fails.append("reply carries the request number")
         print(("ok   " if not ws_fails else "FAIL ") + "WebSocket register + resume through the front")
         fails += ws_fails
     finally:
