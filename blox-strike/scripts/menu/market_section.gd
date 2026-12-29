@@ -126,7 +126,9 @@ static func _on_listings(reply: Dictionary, item_id: String, menu: MainMenu,
 		var who := _label(line, str(sale.get("nick", "")), 18)
 		who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var price := int(sale.get("price", 0))
-		_label(line, "%d" % price, 18).add_theme_color_override("font_color", Color(1.0, 0.82, 0.3))
+		var price_label := _label(line, "%d" % price, 18)
+		price_label.autowrap_mode = TextServer.AUTOWRAP_OFF  # one line: digits must not wrap downwards
+		price_label.add_theme_color_override("font_color", Color(1.0, 0.82, 0.3))
 		var listing_id := str(sale.get("id", ""))
 		if bool(sale.get("mine", false)):
 			_button(line, "Снять", true).pressed.connect(
