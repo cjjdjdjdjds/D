@@ -17,6 +17,7 @@ var _pass: LineEdit
 var _status: Label
 var _buttons: Array[Button] = []
 var _busy := false
+var _remember: CheckBox
 
 
 func setup(server: ServerClient) -> void:
@@ -58,6 +59,11 @@ func _ready() -> void:
 	_pass.custom_minimum_size = Vector2(0, 48)
 	box.add_child(_pass)
 
+	_remember = CheckBox.new()
+	_remember.text = "Запомнить меня"
+	_remember.button_pressed = true
+	box.add_child(_remember)
+
 	_buttons.append(_button(box, "Войти", _on_login_pressed))
 	_buttons.append(_button(box, "Регистрация", _on_register_pressed))
 	_buttons.append(_button(box, "Играть без входа", _on_offline_pressed))
@@ -66,6 +72,14 @@ func _ready() -> void:
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_status)
+
+	# Remembered login: sign in with the saved token, no password needed
+	var saved := SessionStore.load_saved()
+	if not saved.is_empty() and _server != null:
+		_set_busy(true)
+		_status.text = "Входим в сохранённый аккаунт…"
+		_server.request({"type": "resume", "login": saved["login"], "token": saved["token"]},
+				_on_resume.bind(str(saved["login"])))
 
 
 func _button(box: VBoxContainer, text: String, handler: Callable) -> Button:
@@ -103,6 +117,7 @@ func _send(kind: String, login: String, password: String, nick := "") -> void:
 		_status.text = WAIT_TEXT
 		return
 	var msg := {"type": kind, "login": login, "password": password}
+	msg["remember"] = _remember.button_pressed
 	if nick != "":
 		msg["nick"] = nick
 	_set_busy(true)
@@ -115,6 +130,22 @@ func _on_reply(reply: Dictionary, login: String) -> void:
 	if reply.get("type") != "ok":
 		_status.text = str(reply.get("message", "Ошибка входа."))
 		return
+	if str(reply.get("token", "")) != "":
+		SessionStore.save(login, str(reply["token"]))
+	_finish(reply, login)
+
+
+## The saved token did not work: the login screen stays, the player signs in again.
+func _on_resume(reply: Dictionary, login: String) -> void:
+	_set_busy(false)
+	if reply.get("type") != "ok":
+		SessionStore.clear()
+		_status.text = "Войдите снова."
+		return
+	_finish(reply, login)
+
+
+func _finish(reply: Dictionary, login: String) -> void:
 	var profile: Dictionary = reply.get("profile", {})
 	profile["uid"] = str(reply.get("uid", ""))
 	SaveData.apply_remote(profile)

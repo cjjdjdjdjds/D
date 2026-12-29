@@ -2,7 +2,9 @@
 
 Client -> server:
   {"type": "register", "login", "password", "nick"}
-  {"type": "login", "login", "password"}
+  {"type": "login", "login", "password", "remember"}  remember=true also returns a token
+  {"type": "resume", "login", "token"}           signs in with the token from an earlier login
+  {"type": "logout"}                              forgets the token (needs login)
   {"type": "wallet"}                              gold, owned, equipped (needs login)
   {"type": "save", "profile": {...}}            nick, equipped, settings, stats (gold/owned are ignored)
   {"type": "buy", "item": "usp"}                 shop: spends server gold, adds the item
@@ -37,6 +39,8 @@ import secrets
 import sys
 import time
 
+import logging
+
 import websockets
 from websockets.asyncio.server import serve
 from websockets.http11 import Response
@@ -60,7 +64,7 @@ WEAPON_SLOT = {"ak47": "primary", "m4": "primary", "awp": "primary", "usp": "sec
 MARKET_ITEMS = ("m9",)
 MAX_PRICE = 1_000_000
 LISTING_ID_RE = re.compile(r"^[0-9a-f]{12}$")
-SERVER_OWNED_KEYS = ("gold", "owned", "ban")
+SERVER_OWNED_KEYS = ("gold", "owned", "ban", "session")
 # Admins: account IDs (8 digits). Override with the ADMIN_UIDS env variable, comma-separated.
 ADMIN_UIDS = frozenset(u.strip() for u in os.environ.get("ADMIN_UIDS", "92411361").split(",") if u.strip())
 ADMIN_ITEMS = frozenset(PRICES) | frozenset(MARKET_ITEMS) | {"knife"}
@@ -176,7 +180,29 @@ async def handle_register(conn, msg):
     if not created:
         return err("exists", "Такой логин уже занят")
     _bind(conn, login, uid, nick)
-    return ok("register", login=login, uid=uid, nick=nick, profile=profile)
+    extra = {}
+    if msg.get("remember") is True:
+        extra["token"] = await issue_session(login, {"profile": profile})
+    return ok("register", login=login, uid=uid, nick=nick, profile=public_profile(profile), **extra)
+
+
+class _ProbeNoise(logging.Filter):
+    """Hides handshake errors from health checks (HEAD requests, plain GET): they are not failed logins."""
+
+    def filter(self, record):
+        text = str(record.exc_info[1]) if record.exc_info and record.exc_info[1] else ""
+        return "unsupported HTTP method" not in text and "rejected WebSocket connection: HTTP 200" not in text
+
+
+logging.getLogger("websockets.server").addFilter(_ProbeNoise())
+
+
+def token_hash(token):
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def public_profile(profile):
+    return {k: v for k, v in profile.items() if k != "session"}
 
 
 async def handle_login(conn, msg):
@@ -194,8 +220,45 @@ async def handle_login(conn, msg):
     if ban is not None:
         return err("banned", ban_message(ban))
     _bind(conn, login, user["uid"], user["nick"])
-    return ok("login", login=login, uid=user["uid"], nick=user["nick"], profile=user["profile"],
-              admin=is_admin_uid(user["uid"]))
+    extra = {}
+    if msg.get("remember") is True:
+        extra["token"] = await issue_session(login, user)
+    return ok("login", login=login, uid=user["uid"], nick=user["nick"],
+              profile=public_profile(user["profile"]), admin=is_admin_uid(user["uid"]), **extra)
+
+
+async def issue_session(login, user):
+    """A new random token for \"remember me\"; only its hash is kept on the server."""
+    token = secrets.token_hex(32)
+    async with lock_for(login):
+        profile = (await asyncio.to_thread(store.get_user, login))["profile"]
+        profile["session"] = token_hash(token)
+        await asyncio.to_thread(store.save_profile, login, profile)
+    user["profile"] = profile
+    return token
+
+
+async def handle_resume(conn, msg):
+    login = str(msg.get("login", "")).strip()
+    token = str(msg.get("token", ""))
+    user = await asyncio.to_thread(store.get_user, login) if LOGIN_RE.match(login) else None
+    stored = user["profile"].get("session") if user else None
+    if not isinstance(stored, str) or not token or not hmac.compare_digest(stored, token_hash(token)):
+        return err("bad_session", "Войдите снова")
+    ban = active_ban(user["profile"])
+    if ban is not None:
+        return err("banned", ban_message(ban))
+    _bind(conn, login, user["uid"], user["nick"])
+    return ok("login", login=login, uid=user["uid"], nick=user["nick"],
+              profile=public_profile(user["profile"]), admin=is_admin_uid(user["uid"]))
+
+
+async def handle_logout(conn):
+    async with lock_for(conn.login):
+        profile = (await asyncio.to_thread(store.get_user, conn.login))["profile"]
+        profile["session"] = None
+        await asyncio.to_thread(store.save_profile, conn.login, profile)
+    return ok("logout")
 
 
 def active_ban(profile):
@@ -484,6 +547,10 @@ async def dispatch(conn, msg):
         return await handle_register(conn, msg)
     if kind == "login":
         return await handle_login(conn, msg)
+    if kind == "resume":
+        return await handle_resume(conn, msg)
+    if kind == "logout":
+        return await handle_logout(conn) if conn.login else err("not_logged_in", "Сначала войдите")
     if kind == "save":
         return await handle_save(conn, msg) if conn.login else err("not_logged_in", "Сначала войдите")
     if kind == "buy":

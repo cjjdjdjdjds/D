@@ -35,3 +35,6 @@ jobs:
 
       - name: Admin tools (access, bans, grants)
         run: python server/test_admin.py
+
+      - name: Remember me (token login, logout)
+        run: python server/test_session.py
