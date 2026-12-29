@@ -46,6 +46,14 @@ func _ready() -> void:
 		b.pressed.connect(_open.bind(i))
 		side.add_child(b)
 
+	if Net.is_admin:
+		var admin_btn := Button.new()
+		admin_btn.text = "Админ"
+		admin_btn.custom_minimum_size = Vector2(0, 56)
+		admin_btn.add_theme_font_size_override("font_size", 20)
+		admin_btn.pressed.connect(_open_admin)
+		side.add_child(admin_btn)
+
 	var panel := PanelContainer.new()
 	panel.set_anchors_preset(Control.PRESET_FULL_RECT)
 	panel.offset_left = SIDEBAR_W + 32.0
@@ -91,6 +99,11 @@ func open_view(title: String, builder: Callable) -> void:
 ## Back to the section that was open (Shop or Inventory), rebuilt with fresh data.
 func back_to_section() -> void:
 	_open(_current)
+
+
+## Admin panel: only for admin accounts (the server refuses the requests of others).
+func _open_admin() -> void:
+	open_view("Админ", Callable(AdminSection, "build").bind(self))
 
 
 func open_market(item_id: String) -> void:

@@ -67,6 +67,20 @@ class TursoStore:
             [],
         )])
 
+    def get_user_by_uid(self, uid):
+        (res,) = self._run([("SELECT login, pass_hash, salt, uid, nick, profile FROM users WHERE uid = ? LIMIT 1",
+                             [uid])])
+        rows = res.get("rows", []) if res else []
+        return _user_from_row(rows[0]) if rows else None
+
+    def list_users(self, query, limit=50):
+        pat = "%" + query + "%"
+        (res,) = self._run([(
+            "SELECT login, pass_hash, salt, uid, nick, profile FROM users"
+            " WHERE nick LIKE ? OR uid LIKE ? OR login LIKE ? ORDER BY uid LIMIT ?",
+            [pat, pat, pat, limit])])
+        return [_user_from_row(r) for r in (res.get("rows", []) if res else [])]
+
     def get_user(self, login):
         (res,) = self._run([("SELECT login, pass_hash, salt, uid, nick, profile FROM users WHERE login = ?", [login])])
         rows = res.get("rows", []) if res else []
@@ -129,6 +143,21 @@ class MemoryStore:
     def init(self):
         pass
 
+    def get_user_by_uid(self, uid):
+        with self.lock:
+            for u in self.users.values():
+                if u["uid"] == uid:
+                    return dict(u, profile=dict(u["profile"]))
+            return None
+
+    def list_users(self, query, limit=50):
+        q = query.lower()
+        with self.lock:
+            rows = [dict(u, profile=dict(u["profile"])) for u in self.users.values()
+                    if not q or q in u["nick"].lower() or q in u["uid"] or q in u["login"].lower()]
+        rows.sort(key=lambda u: u["uid"])
+        return rows[:limit]
+
     def get_user(self, login):
         with self.lock:
             u = self.users.get(login)
@@ -165,6 +194,12 @@ class MemoryStore:
     def delete_listing(self, lid):
         with self.lock:
             return self.listings.pop(lid, None) is not None
+
+
+def _user_from_row(row):
+    vals = [_val(c) for c in row]
+    return {"login": vals[0], "pass_hash": vals[1], "salt": vals[2], "uid": vals[3], "nick": vals[4],
+            "profile": json.loads(vals[5] or "{}")}
 
 
 def _arg(v):

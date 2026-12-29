@@ -120,6 +120,8 @@ func _on_reply(reply: Dictionary, login: String) -> void:
 	SaveData.apply_remote(profile)
 	SaveData.set_value("last_login", login)
 	_server.logged_in_as = login
+	_server.logged_in_uid = str(reply.get("uid", ""))
+	_server.is_admin = bool(reply.get("admin", false))
 	SaveData.on_change = _server.schedule_sync
 	SaveData.on_purchase = _server.buy
 	finished.emit()

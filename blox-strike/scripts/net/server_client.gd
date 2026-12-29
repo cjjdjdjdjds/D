@@ -17,6 +17,9 @@ const SYNC_DELAY := 1.5
 
 ## Login name while signed in; empty when playing offline.
 var logged_in_as := ""
+## Account ID (8 digits) and admin flag, from the login reply.
+var logged_in_uid := ""
+var is_admin := false
 
 var _ws: WebSocketPeer = null
 var _queue: Array = []  # requests not sent yet: {msg, cb, t}

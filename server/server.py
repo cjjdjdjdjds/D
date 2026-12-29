@@ -15,6 +15,12 @@ Client -> server:
   {"type": "state", "pos": [x,y,z], "yaw", "pitch"}   in match
   {"type": "hit", "target": uid, "weapon": id}        in match, server applies the damage
   {"type": "ping"}
+Admins only (the account uid must be in ADMIN_UIDS):
+  {"type": "admin_find", "uid": "12345678"}      one player by ID
+  {"type": "admin_list", "query": ""}             players (nick, ID or login contains query)
+  {"type": "admin_ban", "uid", "seconds", "reason"}  seconds 0 = forever
+  {"type": "admin_unban", "uid"}
+  {"type": "admin_give", "uid", "item"}          any item, including knives from the market
 
 Server -> client: "ok" / "error" replies, plus match events (queued, match_start, state,
 hit, death, respawn, match_end). Gold is kept on the server only.
@@ -29,6 +35,7 @@ import os
 import re
 import secrets
 import sys
+import time
 
 import websockets
 from websockets.asyncio.server import serve
@@ -53,13 +60,22 @@ WEAPON_SLOT = {"ak47": "primary", "m4": "primary", "awp": "primary", "usp": "sec
 MARKET_ITEMS = ("m9",)
 MAX_PRICE = 1_000_000
 LISTING_ID_RE = re.compile(r"^[0-9a-f]{12}$")
-SERVER_OWNED_KEYS = ("gold", "owned")
+SERVER_OWNED_KEYS = ("gold", "owned", "ban")
+# Admins: account IDs (8 digits). Override with the ADMIN_UIDS env variable, comma-separated.
+ADMIN_UIDS = frozenset(u.strip() for u in os.environ.get("ADMIN_UIDS", "92411361").split(",") if u.strip())
+ADMIN_ITEMS = frozenset(PRICES) | frozenset(MARKET_ITEMS) | {"knife"}
+PERMANENT = -1
+MAX_BAN_SECONDS = 365 * 24 * 3600
+TARGET_UID_RE = re.compile(r"^[0-9]{8}$")
 SLOTS = ("primary", "secondary", "melee")
 
 store = None
 matchmaker = None
 rooms = {}
 _locks = {}
+
+
+_online = set()  # every open connection, to disconnect a banned player at once
 
 
 class Conn:
@@ -174,14 +190,131 @@ async def handle_login(conn, msg):
     if not hmac.compare_digest(h, user["pass_hash"]):
         await asyncio.sleep(LOGIN_FAIL_DELAY)
         return err("bad_credentials", "Неверный логин или пароль")
+    ban = active_ban(user["profile"])
+    if ban is not None:
+        return err("banned", ban_message(ban))
     _bind(conn, login, user["uid"], user["nick"])
-    return ok("login", login=login, uid=user["uid"], nick=user["nick"], profile=user["profile"])
+    return ok("login", login=login, uid=user["uid"], nick=user["nick"], profile=user["profile"],
+              admin=is_admin_uid(user["uid"]))
+
+
+def active_ban(profile):
+    """The ban dict while it is in force, else None."""
+    ban = profile.get("ban") if isinstance(profile, dict) else None
+    if not isinstance(ban, dict):
+        return None
+    until = ban.get("until")
+    if until == PERMANENT or (isinstance(until, (int, float)) and until > time.time()):
+        return ban
+    return None
+
+
+def ban_message(ban):
+    if ban.get("until") == PERMANENT:
+        return "Аккаунт заблокирован навсегда"
+    left = max(1, int((ban["until"] - time.time()) // 60))
+    return "Аккаунт заблокирован ещё примерно %d мин" % left
+
+
+def is_admin_uid(uid):
+    return str(uid) in ADMIN_UIDS
 
 
 def _bind(conn, login, uid, nick):
     conn.login = login
     conn.uid = uid
     conn.nick = nick
+
+
+def _player_view(user):
+    profile = user["profile"]
+    return {"uid": user["uid"], "nick": user["nick"], "login": user["login"],
+            "gold": int(profile.get("gold", 0)), "owned": list(profile.get("owned", [])),
+            "ban": active_ban(profile), "online": any(c.uid == user["uid"] for c in _online)}
+
+
+async def _admin_target(msg):
+    uid = str(msg.get("uid", "")).strip()
+    if not TARGET_UID_RE.match(uid):
+        return None, err("bad_uid", "Введите ID из 8 цифр")
+    user = await asyncio.to_thread(store.get_user_by_uid, uid)
+    if user is None:
+        return None, err("not_found", "Игрок с таким ID не найден")
+    return user, None
+
+
+async def handle_admin_find(conn, msg):
+    user, failure = await _admin_target(msg)
+    if failure:
+        return failure
+    return ok("admin_find", player=_player_view(user))
+
+
+async def handle_admin_list(conn, msg):
+    query = str(msg.get("query", "")).strip()[:16]
+    rows = await asyncio.to_thread(store.list_users, query, 50)
+    return ok("admin_list", players=[_player_view(r) for r in rows])
+
+
+async def handle_admin_ban(conn, msg):
+    seconds = msg.get("seconds")
+    if not isinstance(seconds, int) or isinstance(seconds, bool) or not (0 <= seconds <= MAX_BAN_SECONDS):
+        return err("bad_time", "Срок бана: от 0 (навсегда) до года")
+    reason = str(msg.get("reason", ""))[:80]
+    user, failure = await _admin_target(msg)
+    if failure:
+        return failure
+    if user["uid"] == conn.uid:
+        return err("self", "Нельзя забанить себя")
+    async with lock_for(user["login"]):
+        profile = (await asyncio.to_thread(store.get_user, user["login"]))["profile"]
+        until = PERMANENT if seconds == 0 else int(time.time()) + seconds
+        profile["ban"] = {"until": until, "reason": reason}
+        await asyncio.to_thread(store.save_profile, user["login"], profile)
+    user["profile"] = profile
+    for other in list(_online):
+        if other.uid == user["uid"]:
+            await other.ws.close(code=4003, reason="banned")
+    return ok("admin_ban", player=_player_view(user))
+
+
+async def handle_admin_unban(conn, msg):
+    user, failure = await _admin_target(msg)
+    if failure:
+        return failure
+    async with lock_for(user["login"]):
+        profile = (await asyncio.to_thread(store.get_user, user["login"]))["profile"]
+        profile["ban"] = None
+        await asyncio.to_thread(store.save_profile, user["login"], profile)
+    user["profile"] = profile
+    return ok("admin_unban", player=_player_view(user))
+
+
+async def handle_admin_give(conn, msg):
+    item = str(msg.get("item", ""))
+    if item not in ADMIN_ITEMS:
+        return err("bad_item", "Такого предмета нет")
+    user, failure = await _admin_target(msg)
+    if failure:
+        return failure
+    async with lock_for(user["login"]):
+        profile = (await asyncio.to_thread(store.get_user, user["login"]))["profile"]
+        owned = list(profile.get("owned", []))
+        if item not in owned:
+            owned.append(item)
+        profile["owned"] = owned
+        await asyncio.to_thread(store.save_profile, user["login"], profile)
+    user["profile"] = profile
+    return ok("admin_give", player=_player_view(user))
+
+
+ADMIN_KINDS = {
+    "admin_find": handle_admin_find,
+    "admin_list": handle_admin_list,
+    "admin_ban": handle_admin_ban,
+    "admin_unban": handle_admin_unban,
+    "admin_give": handle_admin_give,
+}
 
 
 async def handle_wallet(conn):
@@ -341,6 +474,12 @@ async def dispatch(conn, msg):
     kind = msg.get("type")
     if kind == "ping":
         return ok("ping")
+    if kind in ADMIN_KINDS:
+        if not conn.login:
+            return err("not_logged_in", "Сначала войдите")
+        if not is_admin_uid(conn.uid):
+            return err("forbidden", "Нет доступа")
+        return await ADMIN_KINDS[kind](conn, msg)
     if kind == "register":
         return await handle_register(conn, msg)
     if kind == "login":
@@ -389,6 +528,7 @@ async def dispatch(conn, msg):
 
 async def handler(ws):
     conn = Conn(ws)
+    _online.add(conn)
     try:
         async for raw in ws:
             if len(raw) > MAX_MESSAGE:
@@ -409,6 +549,7 @@ async def handler(ws):
             if reply:
                 await ws.send(reply)
     finally:
+        _online.discard(conn)
         await matchmaker.leave(conn)
         if conn.room is not None and conn.uid in conn.room.players:
             await conn.room.handle_drop(conn.room.players[conn.uid])
