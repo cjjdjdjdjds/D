@@ -53,6 +53,16 @@ func _ready() -> void:
 	_build_animations()
 
 
+## The node the animations move. The arms are a child of it, so they follow the weapon.
+func pivot() -> Node3D:
+	return _pivot
+
+
+## The pose the weapon rests in (before any animation). The arms are placed relative to it.
+func rest_transform() -> Transform3D:
+	return Transform3D(Basis.from_euler(_base_rot), _base_pos)
+
+
 func is_busy() -> bool:
 	return _player.is_playing()
 

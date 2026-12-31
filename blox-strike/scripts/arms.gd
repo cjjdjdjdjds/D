@@ -24,7 +24,8 @@ static func offset() -> Vector3:
 static func build() -> Node3D:
 	var root := Node3D.new()
 	root.name = "Arms"
-	root.position = BASE + offset()
+	root.add_to_group("arms_rig")
+	# position is set by the player every frame (see Player._update_arms)
 	root.add_child(_bar(RIGHT_SLEEVE[0], RIGHT_SLEEVE[1], SLEEVE_THICK, SLEEVE))
 	root.add_child(_bar(RIGHT_HAND[0], RIGHT_HAND[1], HAND_THICK, SKIN))
 	root.add_child(_bar(LEFT_SLEEVE[0], LEFT_SLEEVE[1], SLEEVE_THICK, SLEEVE))
