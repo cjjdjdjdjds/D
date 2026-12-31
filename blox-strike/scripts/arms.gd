@@ -3,10 +3,17 @@ extends RefCounted
 ## First-person arms under the weapon. Their position is the base pose plus the offset the
 ## player sets in Settings ("arms": x, y, z in metres). The settings preview shows the same rig.
 
-const BASE := Vector3(0.0, -0.22, -0.12)
+const BASE := Vector3.ZERO  # the settings offset moves the whole rig
 const RANGE := 0.3  # the sliders go from -RANGE to +RANGE on each axis
 const SKIN := Color(0.86, 0.68, 0.55)
-const SLEEVE := Color(0.16, 0.18, 0.15)
+const SLEEVE := Color(0.18, 0.2, 0.17)
+# Long thin square bars, from the bottom screen corners towards the weapon (camera space, metres).
+const SLEEVE_THICK := 0.07
+const HAND_THICK := 0.06
+const RIGHT_SLEEVE := [Vector3(0.62, -0.42, -0.05), Vector3(0.16, -0.25, -0.42)]
+const RIGHT_HAND := [Vector3(0.52, -0.46, -0.02), Vector3(0.20, -0.26, -0.36)]
+const LEFT_SLEEVE := [Vector3(-0.55, -0.44, -0.06), Vector3(0.02, -0.27, -0.55)]
+const LEFT_HAND := [Vector3(-0.40, -0.42, -0.04), Vector3(-0.02, -0.26, -0.52)]
 
 
 static func offset() -> Vector3:
@@ -18,8 +25,10 @@ static func build() -> Node3D:
 	var root := Node3D.new()
 	root.name = "Arms"
 	root.position = BASE + offset()
-	for side in [-1.0, 1.0]:
-		root.add_child(_arm(side))
+	root.add_child(_bar(RIGHT_SLEEVE[0], RIGHT_SLEEVE[1], SLEEVE_THICK, SLEEVE))
+	root.add_child(_bar(RIGHT_HAND[0], RIGHT_HAND[1], HAND_THICK, SKIN))
+	root.add_child(_bar(LEFT_SLEEVE[0], LEFT_SLEEVE[1], SLEEVE_THICK, SLEEVE))
+	root.add_child(_bar(LEFT_HAND[0], LEFT_HAND[1], HAND_THICK, SKIN))
 	return root
 
 
@@ -60,17 +69,18 @@ static func update_preview(holder: SubViewportContainer) -> void:
 		rig.position = BASE + offset()
 
 
-static func _arm(side: float) -> Node3D:
-	var arm := Node3D.new()
-	arm.position = Vector3(0.16 * side, 0.0, 0.0)
-	var sleeve := _piece(Vector3(0.085, 0.085, 0.34), SLEEVE)
-	sleeve.position = Vector3(0.0, -0.03, 0.14)
-	sleeve.rotation_degrees.x = -8.0
-	arm.add_child(sleeve)
-	var hand := _piece(Vector3(0.08, 0.07, 0.1), SKIN)
-	hand.position = Vector3(-0.03 * side, 0.0, -0.06)
-	arm.add_child(hand)
-	return arm
+static func _bar(a: Vector3, b: Vector3, thick: float, color: Color) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(thick, thick, a.distance_to(b))
+	mi.mesh = box
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mi.material_override = mat
+	var d := (b - a).normalized()
+	var up := Vector3.UP if absf(d.y) < 0.9 else Vector3.RIGHT
+	mi.transform = Transform3D(Basis.looking_at(d, up), (a + b) * 0.5)
+	return mi
 
 
 static func _piece(size: Vector3, color: Color) -> MeshInstance3D:
