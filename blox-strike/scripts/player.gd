@@ -727,6 +727,36 @@ func _is_auto() -> bool:
 	return bool(_slots[_current]["auto"])
 
 
+func _process(_delta: float) -> void:
+	_update_arms()
+
+
+## The arms are a child of the active weapon's pivot, so weapon animations move them too.
+## Their pose is the camera-space pose (base + settings offset), converted to the pivot's space.
+func _update_arms() -> void:
+	var rig := _arms_rig()
+	if rig == null:
+		return
+	var target := Transform3D(Basis(), Arms.BASE + Arms.offset())
+	if not weapons.is_empty():
+		var w := weapons[_current]
+		if rig.get_parent() != w.pivot():
+			rig.get_parent().remove_child(rig)
+			w.pivot().add_child(rig)
+		rig.transform = w.rest_transform().affine_inverse() * target
+	elif rig.get_parent() != _viewmodel:
+		rig.get_parent().remove_child(rig)
+		_viewmodel.add_child(rig)
+		rig.transform = target
+
+
+func _arms_rig() -> Node3D:
+	for child in get_tree().get_nodes_in_group("arms_rig"):
+		if is_ancestor_of(child):
+			return child as Node3D
+	return null
+
+
 func _select_slot(slot: String) -> void:
 	if _slot_index.has(slot):
 		_select(int(_slot_index[slot]))
@@ -739,6 +769,7 @@ func _select(i: int) -> void:
 	_reload_left = 0.0  # switching cancels a reload
 	for j in weapons.size():
 		weapons[j].visible = j == i
+	_update_arms()
 	weapons[i].play_draw()
 	_set_scope(_scoped and _is_awp())
 	_update_hud()
